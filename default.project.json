@@ -1,0 +1,164 @@
+{
+  "name": "survival",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$path": "src/shared"
+      },
+      "Remotes": {
+        "$className": "Folder",
+        "EnemyState": {
+          "$className": "RemoteEvent"
+        },
+        "ChooseUpgrade": {
+          "$className": "RemoteEvent"
+        },
+        "CastMeteor": {
+          "$className": "RemoteEvent"
+        },
+        "MeteorFx": {
+          "$className": "RemoteEvent"
+        },
+        "CastPhoenix": {
+          "$className": "RemoteEvent"
+        },
+        "PhoenixFx": {
+          "$className": "RemoteEvent"
+        },
+        "HitchReport": {
+          "$className": "RemoteEvent"
+        },
+        "PickupEvents": {
+          "$className": "RemoteEvent"
+        },
+        "CloseChest": {
+          "$className": "RemoteEvent"
+        },
+        "RunAnnounce": {
+          "$className": "RemoteEvent"
+        },
+        "RestartRun": {
+          "$className": "RemoteEvent"
+        },
+        "BuyPerk": {
+          "$className": "RemoteEvent"
+        }
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Server": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Client": {
+          "$path": "src/client"
+        }
+      },
+      "StarterCharacterScripts": {
+        "$className": "StarterCharacterScripts",
+        "Character": {
+          "$path": "src/character"
+        }
+      }
+    },
+    "Workspace": {
+      "$className": "Workspace",
+      "Arena": {
+        "$path": "src/world/Arena.model.json"
+      },
+      "SpawnLocation": {
+        "$className": "SpawnLocation",
+        "$properties": {
+          "Anchored": true,
+          "Size": [
+            12,
+            0.2,
+            12
+          ],
+          "Position": [
+            0,
+            0.05,
+            0
+          ],
+          "Neutral": true,
+          "Duration": 0,
+          "Transparency": 1,
+          "CanCollide": false,
+          "CanQuery": false,
+          "CanTouch": false,
+          "CastShadow": false
+        }
+      }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "FogStart": 175,
+        "FogEnd": 400,
+        "FogColor": [
+          0.769,
+          0.839,
+          0.804
+        ]
+      }
+    },
+    "SoundService": {
+      "$className": "SoundService"
+    },
+    "MaterialService": {
+      "$className": "MaterialService",
+      "ArenaGrass": {
+        "$className": "MaterialVariant",
+        "$properties": {
+          "BaseMaterial": "Grass",
+          "ColorMap": "rbxassetid://126141431393521",
+          "StudsPerTile": 30,
+          "MaterialPattern": "Organic"
+        }
+      },
+      "ArenaGrassDark": {
+        "$className": "MaterialVariant",
+        "$properties": {
+          "BaseMaterial": "LeafyGrass",
+          "ColorMap": "rbxassetid://132570834477475",
+          "StudsPerTile": 30,
+          "MaterialPattern": "Organic"
+        }
+      },
+      "ArenaDirt": {
+        "$className": "MaterialVariant",
+        "$properties": {
+          "BaseMaterial": "Ground",
+          "ColorMap": "rbxassetid://113139334252609",
+          "StudsPerTile": 24,
+          "MaterialPattern": "Organic"
+        }
+      },
+      "ArenaCobble": {
+        "$className": "MaterialVariant",
+        "$properties": {
+          "BaseMaterial": "Cobblestone",
+          "ColorMap": "rbxassetid://80387679914050",
+          "StudsPerTile": 22,
+          "MaterialPattern": "Organic"
+        }
+      },
+      "ArenaScree": {
+        "$className": "MaterialVariant",
+        "$properties": {
+          "BaseMaterial": "Pebble",
+          "ColorMap": "rbxassetid://98056474758754",
+          "StudsPerTile": 28,
+          "MaterialPattern": "Organic"
+        }
+      }
+    }
+  }
+}

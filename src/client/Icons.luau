@@ -1,0 +1,111 @@
+-- Icônes peintes : une case d'atlas affichée dans un ImageLabel / ImageButton.
+--   * Config.Assets.Icons    : atlas des sorts et bonus d'origine (clés Assets.IconCells)
+--   * Config.Assets.UiIcons  : atlas survie / évolutions / interface / objets (clés Assets.UiIconCells)
+-- Tant que UiIcons n'est pas envoyé, une pastille de couleur le remplace. Jamais d'emoji.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+
+local assets = Config.Assets
+local CELL = assets.IconCellSize
+
+local Icons = {}
+
+-- Couleur des pastilles de remplacement
+local PLACEHOLDER_COLORS: { [string]: Color3 } = {
+	magnet = Color3.fromRGB(90, 160, 255),
+	vitality = Color3.fromRGB(240, 70, 90),
+	regen = Color3.fromRGB(110, 220, 110),
+	revival = Color3.fromRGB(255, 240, 170),
+	solarCrown = Color3.fromRGB(255, 220, 80),
+	meteorShower = Color3.fromRGB(255, 110, 60),
+	eternalPhoenix = Color3.fromRGB(255, 160, 50),
+	coin = Color3.fromRGB(255, 200, 50),
+	coins = Color3.fromRGB(255, 200, 50),
+	skull = Color3.fromRGB(230, 225, 240),
+	time = Color3.fromRGB(150, 210, 255),
+	trophy = Color3.fromRGB(255, 205, 70),
+	chest = Color3.fromRGB(190, 120, 50),
+	heal = Color3.fromRGB(120, 240, 140),
+	gift = Color3.fromRGB(240, 90, 160),
+	shop = Color3.fromRGB(255, 180, 60),
+}
+
+local function setProps(instance: Instance, props: { [string]: any }?)
+	for k, v in props or {} do
+		(instance :: any)[k] = v
+	end
+end
+
+-- `id` = clé de Config.Assets.IconCells (souvent l'Id du bonus, ex. "meteor")
+function Icons.apply(image: ImageLabel | ImageButton, id: string)
+	local index = assets.IconCells[id] or assets.IconCells.levelUp
+	image.Image = assets.Icons
+	image.ImageRectSize = Vector2.new(CELL, CELL)
+	image.ImageRectOffset = Vector2.new((index % 4) * CELL, math.floor(index / 4) * CELL)
+	image.ScaleType = Enum.ScaleType.Fit
+end
+
+function Icons.create(id: string, props: { [string]: any }?): ImageLabel
+	local image = Instance.new("ImageLabel")
+	image.BackgroundTransparency = 1
+	Icons.apply(image, id)
+	setProps(image, props)
+	return image
+end
+
+-- Icône d'interface (Config.Assets.UiIconCells), ou pastille de couleur si l'atlas manque
+function Icons.ui(name: string, props: { [string]: any }?): GuiObject
+	local index = assets.UiIconCells[name]
+	if assets.UiIcons ~= "" and index then
+		local image = Instance.new("ImageLabel")
+		image.BackgroundTransparency = 1
+		image.Image = assets.UiIcons
+		image.ImageRectSize = Vector2.new(CELL, CELL)
+		image.ImageRectOffset = Vector2.new((index % 4) * CELL, math.floor(index / 4) * CELL)
+		image.ScaleType = Enum.ScaleType.Fit
+		setProps(image, props)
+		return image
+	end
+	-- Nom du premier atlas (ex. "levelUp")
+	if assets.IconCells[name] then
+		return Icons.create(name, props)
+	end
+	-- Remplacement : disque coloré dans la case (carrée, centrée)
+	local holder = Instance.new("Frame")
+	holder.BackgroundTransparency = 1
+	setProps(holder, props)
+	local dot = Instance.new("Frame")
+	dot.AnchorPoint = Vector2.new(0.5, 0.5)
+	dot.Position = UDim2.fromScale(0.5, 0.5)
+	dot.Size = UDim2.fromScale(0.7, 0.7)
+	dot.SizeConstraint = Enum.SizeConstraint.RelativeYY
+	dot.BackgroundColor3 = PLACEHOLDER_COLORS[name] or Color3.fromRGB(200, 200, 220)
+	dot.ZIndex = holder.ZIndex
+	dot.Parent = holder
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(1, 0)
+	c.Parent = dot
+	local s = Instance.new("UIStroke")
+	s.Thickness = 2
+	s.Color = Color3.fromRGB(15, 10, 25)
+	s.Parent = dot
+	local g = Instance.new("UIGradient")
+	g.Rotation = 90
+	g.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 150))
+	g.Parent = dot
+	return holder
+end
+
+-- Icône d'un bonus / bonus de boutique : champ Icon ("ui:nom" ou clé d'IconCells), sinon l'Id
+function Icons.forUpgrade(upgrade: { Id: string, Icon: string? }, props: { [string]: any }?): GuiObject
+	local key = upgrade.Icon or upgrade.Id
+	local uiName = string.match(key, "^ui:(.+)$")
+	if uiName then
+		return Icons.ui(uiName, props)
+	end
+	return Icons.create(if assets.IconCells[key] then key else upgrade.Id, props)
+end
+
+return Icons

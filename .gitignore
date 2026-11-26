@@ -1,0 +1,11 @@
+survival.rbxl
+survival.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+sourcemap.json
+*.blend1
+*.blend2
+__pycache__/
+*.pyc
+node_modules/
+.claude/settings.local.json

@@ -1,0 +1,263 @@
+{
+  "_comment": "Arène (guide §2). Lu par tools/generate_arena.js (génère src/world/Arena.model.json) et par le jeu (ReplicatedStorage.Shared.ArenaConfig). Après modification : node tools/generate_arena.js",
+  "Seed": 7331,
+  "Radius": 230,
+  "GroundTop": -0.4,
+  "GroundSize": 1400,
+  "WallHeight": 80,
+  "WallSegments": 72,
+  "PlazaRadius": 22,
+  "PathCount": 4,
+  "PathWidth": 9,
+  "Fog": {
+    "Start": 175,
+    "End": 400,
+    "Color": [196, 214, 205]
+  },
+  "_ground": "Textures du sol (assets/vfx/ground, tools/prepare_ground.py). Materials : MaterialVariant qui remplacent la matière Roblox indiquée (StudsPerTile = taille d'une répétition). Decal* : atlas (Grass/Dirt/Flowers 2x2, Details 4x2). PathAspect = largeur/hauteur de l'image du chemin.",
+  "Ground": {
+    "Materials": {
+      "Grass": {
+        "Name": "ArenaGrass",
+        "ColorMap": "rbxassetid://126141431393521",
+        "StudsPerTile": 30
+      },
+      "LeafyGrass": {
+        "Name": "ArenaGrassDark",
+        "ColorMap": "rbxassetid://132570834477475",
+        "StudsPerTile": 30
+      },
+      "Ground": {
+        "Name": "ArenaDirt",
+        "ColorMap": "rbxassetid://113139334252609",
+        "StudsPerTile": 24
+      },
+      "Cobblestone": {
+        "Name": "ArenaCobble",
+        "ColorMap": "rbxassetid://80387679914050",
+        "StudsPerTile": 22
+      },
+      "Pebble": {
+        "Name": "ArenaScree",
+        "ColorMap": "rbxassetid://98056474758754",
+        "StudsPerTile": 28
+      }
+    },
+    "DecalGrass": "rbxassetid://107508932342050",
+    "DecalDirt": "rbxassetid://91472533005886",
+    "DecalFlowers": "rbxassetid://99516041311571",
+    "DecalDetails": "rbxassetid://95005743437877",
+    "Path": "rbxassetid://94331888265388",
+    "PathAspect": 3.368
+  },
+  "_kit": "Kit : assets/environment/EnvKit.blend (collection Variants), modèle Roblox 137079625394604. Variantes pré-tournées sans les faces invisibles depuis la caméra : ne pas les faire tourner en jeu. MeshSize = MeshPart.MeshSize (unités du mesh) ; Full / Culled / Offset en mètres, repère Roblox (assets/environment/kit_bounds.json).",
+  "Kit": {
+    "Broadleaf_0": {
+      "MeshId": "rbxassetid://130971417871165",
+      "TextureId": "rbxassetid://108602962747292",
+      "MeshSize": [261.4292, 156.0487, 242.9942],
+      "Full": [2.6143, 1.5605, 2.4299],
+      "Culled": [2.6143, 1.5605, 2.4299],
+      "Offset": [0, 0, 0],
+      "Triangles": 276
+    },
+    "Broadleaf_1": {
+      "MeshId": "rbxassetid://125728348251251",
+      "TextureId": "rbxassetid://108602962747292",
+      "MeshSize": [260.4546, 156.0487, 258.0171],
+      "Full": [2.6045, 1.5605, 2.5802],
+      "Culled": [2.6045, 1.5605, 2.5802],
+      "Offset": [0, 0, 0],
+      "Triangles": 273
+    },
+    "Bush_0": {
+      "MeshId": "rbxassetid://75243871661539",
+      "TextureId": "rbxassetid://96270809798613",
+      "MeshSize": [217.5884, 100.4923, 172.6786],
+      "Full": [2.1759, 1.0049, 1.7268],
+      "Culled": [2.1759, 1.0049, 1.7268],
+      "Offset": [0, 0, 0],
+      "Triangles": 172
+    },
+    "Bush_1": {
+      "MeshId": "rbxassetid://83769567693524",
+      "TextureId": "rbxassetid://96270809798613",
+      "MeshSize": [223.7876, 100.4923, 173.6594],
+      "Full": [2.2379, 1.0049, 1.7366],
+      "Culled": [2.2379, 1.0049, 1.7366],
+      "Offset": [0, 0, 0],
+      "Triangles": 166
+    },
+    "Bush_2": {
+      "MeshId": "rbxassetid://95076165717470",
+      "TextureId": "rbxassetid://96270809798613",
+      "MeshSize": [182.5513, 100.4923, 199.2654],
+      "Full": [1.8255, 1.0049, 1.9927],
+      "Culled": [1.8255, 1.0049, 1.9927],
+      "Offset": [0, 0, 0],
+      "Triangles": 173
+    },
+    "Cliff_A_0": {
+      "MeshId": "rbxassetid://139735542599333",
+      "TextureId": "rbxassetid://76162028659609",
+      "MeshSize": [204.4783, 300, 184.4303],
+      "Full": [2.0448, 3, 1.8443],
+      "Culled": [2.0448, 3, 1.8443],
+      "Offset": [0, 0, 0],
+      "Triangles": 102
+    },
+    "Cliff_A_1": {
+      "MeshId": "rbxassetid://129232481933717",
+      "TextureId": "rbxassetid://76162028659609",
+      "MeshSize": [196.3442, 300, 212.4348],
+      "Full": [1.9634, 3, 2.1243],
+      "Culled": [1.9634, 3, 2.1243],
+      "Offset": [0, 0, 0],
+      "Triangles": 111
+    },
+    "Cliff_A_2": {
+      "MeshId": "rbxassetid://100613758717663",
+      "TextureId": "rbxassetid://76162028659609",
+      "MeshSize": [188.5718, 300, 199.1863],
+      "Full": [1.8857, 3, 1.9919],
+      "Culled": [1.8857, 3, 1.9919],
+      "Offset": [0, 0, 0],
+      "Triangles": 110
+    },
+    "Cliff_B_0": {
+      "MeshId": "rbxassetid://116343244160274",
+      "TextureId": "rbxassetid://93931658265898",
+      "MeshSize": [281.9541, 217.3865, 328.0226],
+      "Full": [2.8195, 2.1739, 3.2802],
+      "Culled": [2.8195, 2.1739, 3.2802],
+      "Offset": [0, 0, 0],
+      "Triangles": 86
+    },
+    "Cliff_B_1": {
+      "MeshId": "rbxassetid://134104728718875",
+      "TextureId": "rbxassetid://93931658265898",
+      "MeshSize": [260.1699, 217.3865, 284.5727],
+      "Full": [2.6017, 2.1739, 2.8457],
+      "Culled": [2.6017, 2.1739, 2.8457],
+      "Offset": [0, 0, 0],
+      "Triangles": 86
+    },
+    "Cliff_B_2": {
+      "MeshId": "rbxassetid://113242849749961",
+      "TextureId": "rbxassetid://93931658265898",
+      "MeshSize": [316.6895, 217.3865, 271.4685],
+      "Full": [3.1669, 2.1739, 2.7147],
+      "Culled": [3.1669, 2.1739, 2.7147],
+      "Offset": [0, 0, 0],
+      "Triangles": 91
+    },
+    "Pine_0": {
+      "MeshId": "rbxassetid://98419126482539",
+      "TextureId": "rbxassetid://127728767652392",
+      "MeshSize": [203.978, 290, 192.0457],
+      "Full": [2.0398, 2.9, 1.9205],
+      "Culled": [2.0398, 2.9, 1.9205],
+      "Offset": [0, 0, 0],
+      "Triangles": 20
+    },
+    "Pine_1": {
+      "MeshId": "rbxassetid://134277162284000",
+      "TextureId": "rbxassetid://127728767652392",
+      "MeshSize": [193.9858, 290, 190.3504],
+      "Full": [1.9399, 2.9, 1.9035],
+      "Culled": [1.9399, 2.9, 1.9035],
+      "Offset": [0, 0, 0],
+      "Triangles": 20
+    },
+    "Rock_A_0": {
+      "MeshId": "rbxassetid://124614747000717",
+      "TextureId": "rbxassetid://72151295419685",
+      "MeshSize": [220.4224, 118.3273, 188.2501],
+      "Full": [2.2042, 1.1833, 1.8825],
+      "Culled": [2.2042, 1.1833, 1.8825],
+      "Offset": [0, 0, 0],
+      "Triangles": 63
+    },
+    "Rock_A_1": {
+      "MeshId": "rbxassetid://140292331609877",
+      "TextureId": "rbxassetid://72151295419685",
+      "MeshSize": [204.6796, 118.3273, 202.2017],
+      "Full": [2.0468, 1.1833, 2.022],
+      "Culled": [2.0468, 1.1833, 2.022],
+      "Offset": [0, 0, 0],
+      "Triangles": 71
+    },
+    "Rock_A_2": {
+      "MeshId": "rbxassetid://91585001861434",
+      "TextureId": "rbxassetid://72151295419685",
+      "MeshSize": [195.0265, 118.3273, 220.9536],
+      "Full": [1.9503, 1.1833, 2.2095],
+      "Culled": [1.9503, 1.1833, 2.2095],
+      "Offset": [0, 0, 0],
+      "Triangles": 72
+    },
+    "Rock_B_0": {
+      "MeshId": "rbxassetid://103570531390337",
+      "TextureId": "rbxassetid://117928870705970",
+      "MeshSize": [306.3798, 72.6105, 199.3432],
+      "Full": [3.0638, 0.7261, 1.9934],
+      "Culled": [3.0638, 0.7261, 1.9934],
+      "Offset": [0, 0, 0],
+      "Triangles": 74
+    },
+    "Rock_B_1": {
+      "MeshId": "rbxassetid://99727416789487",
+      "TextureId": "rbxassetid://117928870705970",
+      "MeshSize": [292.5652, 72.6105, 226.8817],
+      "Full": [2.9257, 0.7261, 2.2688],
+      "Culled": [2.9257, 0.7261, 2.2688],
+      "Offset": [0, 0, 0],
+      "Triangles": 78
+    },
+    "Rock_B_2": {
+      "MeshId": "rbxassetid://140549633823541",
+      "TextureId": "rbxassetid://117928870705970",
+      "MeshSize": [210.093, 72.6105, 281.5509],
+      "Full": [2.1009, 0.7261, 2.8155],
+      "Culled": [2.1009, 0.7261, 2.8155],
+      "Offset": [0, 0, 0],
+      "Triangles": 85
+    },
+    "Rock_C_0": {
+      "MeshId": "rbxassetid://108184566780046",
+      "TextureId": "rbxassetid://120873148631654",
+      "MeshSize": [190.2695, 174.2895, 164.3834],
+      "Full": [1.9027, 1.7429, 1.6438],
+      "Culled": [1.9027, 1.7429, 1.6438],
+      "Offset": [0, 0, 0],
+      "Triangles": 92
+    },
+    "Rock_C_1": {
+      "MeshId": "rbxassetid://131187607771269",
+      "TextureId": "rbxassetid://120873148631654",
+      "MeshSize": [184.5173, 174.2895, 169.8842],
+      "Full": [1.8452, 1.7429, 1.6988],
+      "Culled": [1.8452, 1.7429, 1.6988],
+      "Offset": [0, 0, 0],
+      "Triangles": 100
+    },
+    "Rock_C_2": {
+      "MeshId": "rbxassetid://77536392482185",
+      "TextureId": "rbxassetid://120873148631654",
+      "MeshSize": [169.6958, 174.2895, 186.9899],
+      "Full": [1.697, 1.7429, 1.8699],
+      "Culled": [1.697, 1.7429, 1.8699],
+      "Offset": [0, 0, 0],
+      "Triangles": 100
+    },
+    "Trunk_0": {
+      "MeshId": "rbxassetid://74748932054784",
+      "TextureId": "rbxassetid://76516131086074",
+      "MeshSize": [28.5166, 100, 32],
+      "Full": [0.2852, 1, 0.32],
+      "Culled": [0.2852, 1, 0.32],
+      "Offset": [0, 0, 0],
+      "Triangles": 14
+    }
+  }
+}
