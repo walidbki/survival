@@ -12,6 +12,9 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local TreeObstacles = require(script.Parent.TreeObstacles)
+
+local PICKUP_RADIUS = 1 -- les objets dispersés ne tombent pas dans la base d'un arbre
 
 local cfg = Config.Pickups
 local remote = ReplicatedStorage.Remotes.PickupEvents :: RemoteEvent
@@ -81,6 +84,7 @@ function Pickups.spawn(kindName: string, position: Vector3, value: number, scatt
 		local r = math.sqrt(math.random()) * spread
 		position += Vector3.new(math.cos(angle) * r, 0, math.sin(angle) * r)
 	end
+	position = TreeObstacles.pushOut(position, PICKUP_RADIUS)
 	nextId = nextId % 65535 + 1
 	local item: Pickup = {
 		id = nextId,

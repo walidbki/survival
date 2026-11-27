@@ -28,14 +28,21 @@ function readCamera(key) {
 }
 
 // --- Aléatoire déterministe -------------------------------------------------
-let seed = cfg.Seed >>> 0;
-function rand() {
-	seed = (seed + 0x6d2b79f5) >>> 0;
-	let t = seed;
-	t = Math.imul(t ^ (t >>> 15), t | 1);
-	t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-	return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+function makeRng(start) {
+	let seed = start >>> 0;
+	return function () {
+		seed = (seed + 0x6d2b79f5) >>> 0;
+		let t = seed;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
 }
+// `rand` est réassigné le temps de tirer les arbres de l'arène (graine à part) : ajouter
+// ou régler les arbres ne change pas le reste de la map.
+const mainRand = makeRng(cfg.Seed);
+const treeRand = makeRng(cfg.Seed ^ 0x9e3779b9);
+let rand = mainRand;
 const range = (a, b) => a + rand() * (b - a);
 const pick = (list) => list[Math.floor(rand() * list.length)];
 
@@ -52,6 +59,7 @@ const L = {
 	plazaRim: G + 0.15,
 	plaza: G + 0.18,
 	detail: G + 0.21,
+	treeBase: G + 0.24,
 };
 
 const yawM = (a) => {
@@ -271,6 +279,26 @@ for (let k = 0; k < cfg.PathCount; k++) {
 const nearPath = (x, z, margin) => pathPoints.some(([px, pz]) => (px - x) ** 2 + (pz - z) ** 2 < (halfW + margin) ** 2);
 const nearPlaza = (x, z, margin) => Math.hypot(x, z) < cfg.PlazaRadius + 3 + margin;
 
+// --- Arbres-obstacles dans l'arène : positions ---------------------------------
+// Base ronde (rayon r) = zone de collision. Hors place, chemins et abords du mur.
+const TC = cfg.Trees;
+const arenaTrees = [];
+if (TC) {
+	rand = treeRand;
+	const rMax = R - TC.EdgeMargin;
+	for (let t = 0; t < 10000 && arenaTrees.length < TC.Count; t++) {
+		const d = Math.sqrt(range((TC.MinCenter / rMax) ** 2, 1)) * rMax; // uniforme en surface
+		const a = range(0, Math.PI * 2);
+		const x = Math.cos(a) * d, z = Math.sin(a) * d;
+		const r = range(TC.BaseRadius[0], TC.BaseRadius[1]);
+		if (nearPath(x, z, r + TC.PathMargin)) continue;
+		if (arenaTrees.some((o) => Math.hypot(o.x - x, o.z - z) < TC.Spacing)) continue;
+		arenaTrees.push({ x, z, r, isPine: rand() < TC.PineRatio, height: range(TC.Height[0], TC.Height[1]) });
+	}
+	rand = mainRand;
+}
+const underTree = (x, z, margin) => arenaTrees.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < (o.r + margin) ** 2);
+
 // Décals sans chevauchement à l'intérieur de l'arène
 function scatter(count, rMin, rMax, accept, tries = 6000) {
 	const placed = [];
@@ -303,16 +331,42 @@ for (const p of scatter(22, 6, 11, (x, z, r) => !nearPlaza(x, z, r))) {
 const DETAIL_SIZE = [3, 3.2, 3.2, 3.6, 3.4, 3.6, 6, 4];
 const ok = (x, z, r) => !nearPath(x, z, r + 1) && !nearPlaza(x, z, r + 1);
 const smalls = scatter(110, 1.6, 3.2, ok);
+// (les tirages sont faits même sous un arbre : le reste de la map ne bouge pas)
 smalls.forEach((p, i) => {
 	const yaw = SCREEN_UP_YAW + range(-0.25, 0.25);
+	let d;
 	if (i % 2 === 0) {
 		const cell = Math.floor(rand() * 4);
-		ground.push(decal("Flowers", GT.DecalFlowers, 2, 2, cell % 2, Math.floor(cell / 2), p.x, p.z, range(3.2, 4.6), L.detail, yaw));
+		d = decal("Flowers", GT.DecalFlowers, 2, 2, cell % 2, Math.floor(cell / 2), p.x, p.z, range(3.2, 4.6), L.detail, yaw);
 	} else {
 		const cell = Math.floor(rand() * 8);
-		ground.push(decal("Detail", GT.DecalDetails, 4, 2, cell % 4, Math.floor(cell / 4), p.x, p.z, DETAIL_SIZE[cell] * range(0.85, 1.15), L.detail, yaw));
+		d = decal("Detail", GT.DecalDetails, 4, 2, cell % 4, Math.floor(cell / 4), p.x, p.z, DETAIL_SIZE[cell] * range(0.85, 1.15), L.detail, yaw);
 	}
+	if (!underTree(p.x, p.z, p.radius + 1)) ground.push(d);
 });
+
+// Base ronde des arbres : tache de terre (montre la zone bloquée) + cylindre invisible
+// qui arrête le joueur. Les ennemis sont arrêtés côté serveur (TreeObstacles.luau).
+const treeCollisions = [];
+rand = treeRand;
+for (const t of arenaTrees) {
+	const cell = Math.floor(rand() * 4);
+	ground.push(decal("TreeBase", GT.DecalDirt, 2, 2, cell % 2, Math.floor(cell / 2), t.x, t.z, t.r * 3, L.treeBase, range(0, Math.PI * 2), tintJitter(0.05).map((v) => v * 0.85)));
+	treeCollisions.push({
+		name: "TreeCollision",
+		className: "Part",
+		properties: {
+			...DECOR,
+			CanCollide: true,
+			Transparency: 1,
+			Shape: "Cylinder",
+			Material: "SmoothPlastic",
+			Size: [16, r3(t.r * 2), r3(t.r * 2)],
+			CFrame: cframe([t.x, G + 8, t.z], UPRIGHT_CYL),
+		},
+	});
+}
+rand = mainRand;
 
 // --- Bordure : éboulis, rochers en anneaux, arbres -------------------------
 const border = [];
@@ -610,6 +664,40 @@ border.push(...keptBorder);
 }
 console.log(`Décor du kit : ${borderMeshCount} objets gardés, ${culled} hors champ et ${occluded} cachés retirés`);
 
+// --- Arbres-obstacles : meshes et données (src/shared/ArenaTrees.json) ------------
+// Lu par ArenaTrees.client.luau (construit les meshes, rend le feuillage transparent
+// quand il cache le joueur) et par TreeObstacles.luau (collision des ennemis).
+{
+	rand = treeRand;
+	const trees = [];
+	const objects = [];
+	const toRow = (treeIndex, obj) => {
+		const cf = obj.properties.CFrame.CFrame;
+		const o = cf.orientation;
+		return [treeIndex, kindIndex[obj.name], ...cf.position.map(r3), ...o[0].map(r3), ...o[1].map(r3), ...o[2].map(r3), ...obj.properties.Size.map(r3), ...obj.children[0].properties.VertexColor.map(r3)];
+	};
+	arenaTrees.forEach((t, i) => {
+		const canopyH = t.height * (t.isPine ? 0.8 : 0.6);
+		const canopyKind = variant(t.isPine ? "Pine" : "Broadleaf");
+		const canopy = kitSize(canopyKind, canopyH, 0.1);
+		const m = smallTilt(0);
+		const trunkH = t.height * (t.isPine ? 0.35 : 0.55);
+		const trunkW = t.r * 0.8;
+		const canopyBase = G + t.height - canopyH;
+		objects.push(toRow(i + 1, kitMesh(variant("Trunk"), t.x, t.z, [trunkW, trunkH, trunkW], m, tint(TINT.trunk), 0.05)));
+		objects.push(toRow(i + 1, kitMesh(canopyKind, t.x, t.z, canopy, m, tint(t.isPine ? TINT.pine : TINT.leaves), 0, canopyBase)));
+		// [x, z, rayon de la base, hauteur, centre Y du feuillage, rayon du feuillage]
+		trees.push([t.x, t.z, t.r, t.height, canopyBase + canopyH / 2, Math.max(canopy[0], canopy[2], canopyH) / 2].map(r3));
+	});
+	rand = mainRand;
+	const json = '{"_comment":"Généré par tools/generate_arena.js (ArenaConfig.Trees). Trees = [x, z, rayon de la base (collision), hauteur, centre Y du feuillage, rayon du feuillage]. Objects = [arbre (index dans Trees), type (index dans Kinds), x, y, z, rotation (9), taille x, y, z, couleur r, g, b].",\n"FadeTransparency":'
+		+ JSON.stringify(TC ? TC.FadeTransparency : 0.7) + ',\n"Kinds":' + JSON.stringify(kitKinds)
+		+ ',\n"Trees":[\n' + trees.map((e) => JSON.stringify(e)).join(",\n")
+		+ '\n],\n"Objects":[\n' + objects.map((e) => JSON.stringify(e)).join(",\n") + "\n]}\n";
+	fs.writeFileSync(path.join(root, "src/shared/ArenaTrees.json"), json);
+	console.log(`Arbres de l'arène : ${trees.length} (${objects.length} meshes)`);
+}
+
 // --- Écriture -------------------------------------------------------------------
 const model = {
 	className: "Model",
@@ -617,6 +705,7 @@ const model = {
 		{ name: "Wall", className: "Folder", children: wall },
 		{ name: "Ground", className: "Folder", children: ground },
 		{ name: "Border", className: "Folder", children: border },
+		{ name: "Trees", className: "Folder", children: treeCollisions },
 	],
 };
 

@@ -9,6 +9,18 @@
   "PlazaRadius": 22,
   "PathCount": 4,
   "PathWidth": 9,
+  "_trees": "Arbres-obstacles dans l'arène. Base ronde de rayon BaseRadius (collision du joueur via un cylindre invisible, des ennemis côté serveur via TreeObstacles.luau). Tirage avec sa propre graine : le reste de la map ne change pas. Distances en studs.",
+  "Trees": {
+    "Count": 26,
+    "MinCenter": 42,
+    "EdgeMargin": 16,
+    "Spacing": 26,
+    "PathMargin": 3,
+    "BaseRadius": [2.2, 3.2],
+    "Height": [12, 18],
+    "PineRatio": 0.5,
+    "FadeTransparency": 0.7
+  },
   "Fog": {
     "Start": 175,
     "End": 400,

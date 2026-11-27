@@ -76,6 +76,12 @@ ou en fichiers `*.model.json` dans `src/`.
     pré-tournées (`Rock_A_0`, `Rock_A_1`…) sans dos, dessous ni partie enterrée (−31 % de
     triangles). Elles sont posées **sans rotation aléatoire** (±0.12 rad max) : si la caméra
     change (Yaw / Pitch / FOV), il faut refaire le découpage dans Blender et réenvoyer le kit.
+  - **Arbres-obstacles** dans l'arène (`ArenaConfig.Trees`, graine à part : les régler ne
+    change pas le reste de la map). Base ronde = zone bloquée (tache de terre `TreeBase`).
+    Données dans `src/shared/ArenaTrees.json` ; meshes construits par `ArenaTrees.client.luau`
+    (feuillage transparent quand il cache le joueur). Collision : joueur = cylindres invisibles
+    `Workspace.Arena.Trees` ; ennemis = `TreeObstacles.luau` côté serveur (glissent le long du
+    tronc, contournent de face selon la parité de l'id) ; apparitions et objets au sol repoussés hors des bases.
   - Le générateur recopie le brouillard dans le `Lighting` de `default.project.json`.
 - `Workspace.SpawnLocation` au centre, invisible.
 - Caméra isométrique fixe (`IsometricCamera.client.luau`, `Config.Camera`) : le générateur

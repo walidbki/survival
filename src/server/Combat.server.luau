@@ -22,6 +22,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local EnemyProtocol = require(ReplicatedStorage.Shared.EnemyProtocol)
 local FireballOrbit = require(ReplicatedStorage.Shared.FireballOrbit)
 local SpatialHash = require(script.Parent.SpatialHash)
+local TreeObstacles = require(script.Parent.TreeObstacles)
 local Progression = require(script.Parent.Progression)
 local Run = require(script.Parent.Run)
 local Pickups = require(script.Parent.Pickups)
@@ -42,6 +43,7 @@ local BENCH_ATTRIBUTE = "BenchEnemies"
 local BENCH_SPAWNS_PER_TICK = 25
 
 local BASE_RADIUS = enemyCfg.Width * 0.5 -- rayon d'un slime d'échelle 1
+local TREE_BODY = 0.8 -- part du rayon du corps qui bute sur les arbres (les slimes s'écrasent un peu contre le tronc)
 local BURN_FROM_FIREBALL = { Duration = 2, DpsRatio = 0.4 } -- évolution Couronne solaire
 local PHOENIX_SPREAD = math.rad(20) -- écart entre les phénix de l'évolution
 
@@ -217,6 +219,7 @@ local function spawnEnemy(variantIndex: number, position: Vector3): Enemy
 	enemy.damage = variant.Damage * Run.damageMult()
 	enemy.radius = enemyCfg.Width * variant.Scale * 0.5
 	enemy.reach = enemyCfg.AttackRange + (enemy.radius - BASE_RADIUS)
+	enemy.position = TreeObstacles.pushOut(position, enemy.radius * TREE_BODY)
 	enemy.isBoss = variant.Boss == true
 	enemy.dead = false
 	enemy.target = nil
@@ -792,7 +795,9 @@ local function simulate(dt: number, now: number)
 			end
 		end
 
-		enemy.position = clampToArena(enemy.position + move, 1.5 + (enemy.radius - BASE_RADIUS))
+		local moved = clampToArena(enemy.position + move, 1.5 + (enemy.radius - BASE_RADIUS))
+		-- Arbres : glisse le long du tronc ; de face, contourne d'un côté fixé par l'id
+		enemy.position = TreeObstacles.resolve(moved, enemy.position, enemy.radius * TREE_BODY, if enemy.id % 2 == 0 then 1 else -1)
 	end
 
 	-- Les boss écartent les slimes qu'ils recouvrent
@@ -803,7 +808,7 @@ local function simulate(dt: number, now: number)
 			local d = offset.Magnitude
 			if d < pushRadius then
 				local dir = if d > 0.001 then offset / d else Vector3.xAxis
-				other.position = clampToArena(boss.position + dir * pushRadius, 1.5)
+				other.position = TreeObstacles.pushOut(clampToArena(boss.position + dir * pushRadius, 1.5), other.radius * TREE_BODY)
 			end
 		end
 	end
