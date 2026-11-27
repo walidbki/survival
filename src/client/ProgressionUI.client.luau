@@ -5,6 +5,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -17,6 +18,7 @@ local Icons = require(script.Parent.Icons)
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local chooseRemote = remotes:WaitForChild("ChooseUpgrade") :: RemoteEvent
+local cardActionRemote = remotes:WaitForChild("CardAction") :: RemoteEvent
 
 local upgradesById = {}
 for _, upgrade in Config.Upgrades do
@@ -50,7 +52,8 @@ local function stroke(parent: Instance, thickness: number, color: Color3)
 end
 
 ---------------------------------------------------------------------------
--- Barre d'XP (en haut de l'écran)
+-- Barre d'XP : fine, dans la bande des boutons Roblox (à droite du menu / chat, à gauche
+-- des infos de partie de RunUI) pour ne rien masquer de la vue, surtout sur téléphone.
 -- Cadre doré peint étiré en 9-slice (Config.Assets.XpFrame), jauge d'énergie qui défile
 -- (XpFill, répétée), médaillon du niveau (LevelBadge). Les mesures en pixels de l'image
 -- du cadre (1200x98) viennent de tools/prepare_xp_bar.py.
@@ -62,20 +65,20 @@ local XP_CAP = 120 -- largeur des extrémités (gemmes), le reste est étiré
 -- Roblox a réduit l'image envoyée à 1016x83 : les découpes se font dans ces pixels
 local XP_STORED = 1016 / XP_FRAME_W
 local XP_FILL_ASPECT = 512 / 341 -- largeur / hauteur d'une répétition de l'énergie
-local BAR_HEIGHT = 40
-local BADGE_SIZE = 70
+local BAR_HEIGHT = 22
+local BADGE_SIZE = 36
+local BAR_MAX_WIDTH = 420
+-- Place laissée à droite pour RunUI : infos de partie (290 px) + pastille d'événement (190 px)
+local RIGHT_RESERVED = 12 + 290 + 10 + 190 + 12
+local TEXT_MIN_WIDTH = 240 -- en dessous, pas de texte « 12 / 40 XP » sur la jauge
 local CYAN = Color3.fromRGB(200, 245, 255)
 
 local bar = Instance.new("Frame")
 bar.Name = "XpBar"
-bar.AnchorPoint = Vector2.new(0.5, 0)
-bar.Position = UDim2.new(0.5, 0, 0, 58) -- sous la barre de boutons Roblox
-bar.Size = UDim2.new(0.6, 0, 0, BAR_HEIGHT)
+bar.AnchorPoint = Vector2.new(0, 0.5)
+bar.Size = UDim2.fromOffset(BAR_MAX_WIDTH, BAR_HEIGHT)
 bar.BackgroundTransparency = 1
 bar.Parent = gui
-local barLimit = Instance.new("UISizeConstraint")
-barLimit.MaxSize = Vector2.new(720, math.huge)
-barLimit.Parent = bar
 
 -- Rainure : CanvasGroup aux coins arrondis qui découpe la jauge, posé PAR-DESSUS
 -- le cadre (la rainure peinte est opaque)
@@ -207,7 +210,7 @@ local xpText = Instance.new("TextLabel")
 xpText.BackgroundTransparency = 1
 xpText.Size = UDim2.fromScale(1, 1)
 xpText.Font = FONT
-xpText.TextSize = 16
+xpText.TextSize = 12
 xpText.TextColor3 = Color3.new(1, 1, 1)
 xpText.ZIndex = 5
 xpText.Parent = bar
@@ -242,6 +245,27 @@ local levelStroke = Instance.new("UIStroke")
 levelStroke.Thickness = 2
 levelStroke.Color = Color3.fromRGB(40, 20, 0)
 levelStroke.Parent = levelText
+
+-- Bande des boutons Roblox : GuiService.TopbarInset = la partie libre de cette bande
+local function placeBar()
+	local screen = gui.AbsoluteSize
+	if screen.X <= 0 then
+		return
+	end
+	local inset = GuiService.TopbarInset
+	local left, centerY = 12, 28
+	if inset.Width > 0 and inset.Height > 0 then
+		left, centerY = inset.Min.X + 6, inset.Min.Y + inset.Height / 2
+	end
+	left += BADGE_SIZE / 2 -- le médaillon déborde à gauche de la barre
+	local width = math.clamp(screen.X - RIGHT_RESERVED - left, 110, BAR_MAX_WIDTH)
+	bar.Position = UDim2.fromOffset(left, centerY)
+	bar.Size = UDim2.fromOffset(width, BAR_HEIGHT)
+	xpText.Visible = width >= TEXT_MIN_WIDTH
+end
+GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(placeBar)
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeBar)
+placeBar()
 
 -- Place la rainure et règle le 9-slice d'après la hauteur réelle de la barre
 local trackWidth, trackHeight = 0, 0
@@ -376,11 +400,12 @@ subtitleStroke.Thickness = 2
 subtitleStroke.Color = Color3.fromRGB(60, 25, 0)
 subtitleStroke.Parent = subtitle
 
--- Cartes centrées, aussi grandes que possible entre le titre et le bas de l'écran
+-- Cartes centrées, aussi grandes que possible entre le titre et les boutons d'action
+local ACTION_BAR = 50 -- hauteur réservée en bas aux boutons Relancer / Passer / Bannir
 local row = Instance.new("Frame")
 row.AnchorPoint = Vector2.new(0.5, 0)
 row.Position = UDim2.new(0.5, 0, 0, 134)
-row.Size = UDim2.new(0.96, 0, 1, -146)
+row.Size = UDim2.new(0.96, 0, 1, -146 - ACTION_BAR)
 row.BackgroundTransparency = 1
 row.ZIndex = 11
 row.Parent = overlay
@@ -396,10 +421,125 @@ local currentKey = "" -- valeur de UpgradeChoices actuellement affichée
 local currentChoices: { string } = {}
 local cardScales: { [number]: UIScale } = {}
 local sent = false -- un choix a déjà été envoyé pour ces cartes
+local banishMode = false -- « Bannir » enfoncé : toucher une carte la bannit
+local banishVeils: { GuiObject } = {}
+
+---------------------------------------------------------------------------
+-- Boutons d'action sous les cartes (charges : attributs Rerolls, Skips, Banishes)
+---------------------------------------------------------------------------
+
+local actionBar = Instance.new("Frame")
+actionBar.Name = "Actions"
+actionBar.AnchorPoint = Vector2.new(0.5, 1)
+actionBar.Position = UDim2.new(0.5, 0, 1, -8)
+actionBar.Size = UDim2.new(0.9, 0, 0, ACTION_BAR - 10)
+actionBar.BackgroundTransparency = 1
+actionBar.ZIndex = 11
+actionBar.Parent = overlay
+local actionLayout = Instance.new("UIListLayout")
+actionLayout.FillDirection = Enum.FillDirection.Horizontal
+actionLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+actionLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+actionLayout.Padding = UDim.new(0, 12)
+actionLayout.SortOrder = Enum.SortOrder.LayoutOrder
+actionLayout.Parent = actionBar
+
+type ActionButton = { button: TextButton, label: TextLabel, gradient: UIGradient, attribute: string, title: string }
+local actionButtons: { [string]: ActionButton } = {}
+
+local function actionButton(id: string, title: string, attribute: string, order: number, top: Color3, bottom: Color3): ActionButton
+	local button = Instance.new("TextButton")
+	button.Name = id
+	button.LayoutOrder = order
+	button.AutoButtonColor = true
+	button.Text = ""
+	button.Size = UDim2.new(0, 150, 1, 0)
+	button.BackgroundColor3 = Color3.new(1, 1, 1)
+	button.ZIndex = 12
+	button.Parent = actionBar
+	corner(button, 12)
+	stroke(button, 2, Color3.fromRGB(15, 10, 25))
+	local gradient = Instance.new("UIGradient")
+	gradient.Rotation = 90
+	gradient.Color = ColorSequence.new(top, bottom)
+	gradient.Parent = button
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.AnchorPoint = Vector2.new(0.5, 0.5)
+	label.Position = UDim2.fromScale(0.5, 0.5)
+	label.Size = UDim2.new(1, -12, 0.62, 0)
+	label.Font = FONT
+	label.TextScaled = true
+	label.TextColor3 = Color3.new(1, 1, 1)
+	label.ZIndex = 13
+	label.Parent = button
+	local s = Instance.new("UIStroke")
+	s.Thickness = 1.5
+	s.Color = Color3.fromRGB(15, 10, 25)
+	s.Parent = label
+	local entry = { button = button, label = label, gradient = gradient, attribute = attribute, title = title }
+	actionButtons[id] = entry
+	return entry
+end
+
+local rerollButton = actionButton("reroll", "Relancer", "Rerolls", 1, Color3.fromRGB(120, 180, 255), Color3.fromRGB(60, 95, 200))
+local banishButton = actionButton("banish", "Bannir", "Banishes", 2, Color3.fromRGB(240, 110, 110), Color3.fromRGB(160, 40, 50))
+local skipButton = actionButton("skip", "Passer", "Skips", 3, Color3.fromRGB(150, 140, 175), Color3.fromRGB(85, 78, 110))
+
+local function refreshActions()
+	for id, entry in actionButtons do
+		local count = math.floor(player:GetAttribute(entry.attribute) or 0)
+		entry.label.Text = string.format("%s (%d)", if id == "banish" and banishMode then "Annuler" else entry.title, count)
+		entry.button.Active = count > 0
+		entry.button.AutoButtonColor = count > 0
+		entry.button.BackgroundTransparency = if count > 0 then 0 else 0.55
+		entry.label.TextTransparency = if count > 0 then 0 else 0.45
+	end
+	-- Bannir n'apparaît qu'avec des charges (bonus de boutique débloqué par un défi)
+	banishButton.button.Visible = (player:GetAttribute("Banishes") or 0) >= 1
+end
+for _, entry in actionButtons do
+	player:GetAttributeChangedSignal(entry.attribute):Connect(function()
+		-- Charge utilisée : le serveur a répondu (même si les cartes tirées sont identiques)
+		sent = false
+		refreshActions()
+	end)
+end
+
+local function setBanishMode(on: boolean)
+	banishMode = on
+	for _, veil in banishVeils do
+		veil.Visible = on
+	end
+	refreshActions()
+end
+
+rerollButton.button.Activated:Connect(function()
+	if not sent and (player:GetAttribute("Rerolls") or 0) >= 1 then
+		sent = true
+		cardActionRemote:FireServer("reroll")
+	end
+end)
+skipButton.button.Activated:Connect(function()
+	if not sent and (player:GetAttribute("Skips") or 0) >= 1 then
+		sent = true
+		cardActionRemote:FireServer("skip")
+	end
+end)
+banishButton.button.Activated:Connect(function()
+	if not sent and (player:GetAttribute("Banishes") or 0) >= 1 then
+		setBanishMode(not banishMode)
+	end
+end)
 
 local function choose(index: number)
 	local id = currentChoices[index]
 	if not id or sent then
+		return
+	end
+	if banishMode then
+		sent = true
+		cardActionRemote:FireServer("banish", id)
 		return
 	end
 	sent = true
@@ -439,9 +579,12 @@ end
 -- Positions dans le cadre peint (fractions de la carte, d'après card_bonus.png / card_spell.png) :
 -- ruban en haut (y ≈ 0.06), médaillon centré en y ≈ 0.225 (diamètre ≈ 0.33 de la largeur),
 -- zone de texte de y ≈ 0.40 à 0.92.
+local CURSE_COLOR = Color3.fromRGB(200, 40, 90)
+
 local function makeCard(index: number, upgrade)
 	local isEvolution = upgrade.Kind == "evolution"
-	local isSpell = upgrade.Kind == "spell" or isEvolution -- cadre or et halo qui tourne
+	local isCurse = upgrade.Kind == "curse"
+	local isSpell = upgrade.Kind == "spell" or isEvolution or isCurse -- cadre or et halo qui tourne
 	local color: Color3 = upgrade.Color
 	local taken = player:GetAttribute("Up_" .. upgrade.Id) or 0
 
@@ -465,7 +608,7 @@ local function makeCard(index: number, upgrade)
 	local glow = Instance.new("ImageLabel")
 	glow.BackgroundTransparency = 1
 	glow.Image = assets.Fx.Flash
-	glow.ImageColor3 = if isEvolution then Color3.fromRGB(200, 120, 255) elseif isSpell then GOLD else color
+	glow.ImageColor3 = if isCurse then CURSE_COLOR elseif isEvolution then Color3.fromRGB(200, 120, 255) elseif isSpell then GOLD else color
 	glow.ImageTransparency = if isSpell then 0.35 else 1
 	glow.AnchorPoint = Vector2.new(0.5, 0.5)
 	glow.Position = UDim2.fromScale(0.5, 0.42)
@@ -480,7 +623,10 @@ local function makeCard(index: number, upgrade)
 	local card = Instance.new("ImageButton")
 	card.AutoButtonColor = false
 	card.BackgroundTransparency = 1
-	card.Image = if isSpell then assets.CardSpell else assets.CardBonus
+	card.Image = if isCurse and assets.CardCurse ~= "" then assets.CardCurse elseif isSpell then assets.CardSpell else assets.CardBonus
+	if isCurse and assets.CardCurse == "" then
+		card.ImageColor3 = Color3.fromRGB(255, 120, 150) -- cadre or teinté en attendant card_curse.png
+	end
 	card.ScaleType = Enum.ScaleType.Stretch
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.Position = UDim2.fromScale(0.5, 0.5)
@@ -498,8 +644,9 @@ local function makeCard(index: number, upgrade)
 		Position = UDim2.fromScale(0.5, 0.058),
 		Size = UDim2.fromScale(0.5, 0.05),
 		Font = FONT,
-		Text = if isEvolution then "ÉVOLUTION" elseif isSpell then "NOUVEAU SORT" else "BONUS",
-		TextColor3 = Color3.fromRGB(80, 40, 5),
+		Text = if isCurse then "MALÉDICTION" elseif isEvolution then "ÉVOLUTION" elseif isSpell then "NOUVEAU SORT" else "BONUS",
+		-- bandeau violet foncé du cadre de malédiction : texte clair
+		TextColor3 = if isCurse and Config.Assets.CardCurse ~= "" then Color3.fromRGB(255, 225, 245) else Color3.fromRGB(80, 40, 5),
 		ZIndex = 15,
 	})
 	maxText(tag, 20)
@@ -600,6 +747,30 @@ local function makeCard(index: number, upgrade)
 		end
 	end
 
+	-- Voile rouge « BANNIR » (visible en mode bannissement)
+	local veil = Instance.new("Frame")
+	veil.Name = "Banish"
+	veil.Size = UDim2.fromScale(1, 1)
+	veil.BackgroundColor3 = Color3.fromRGB(150, 20, 30)
+	veil.BackgroundTransparency = 0.45
+	veil.ZIndex = 16
+	veil.Visible = banishMode
+	veil.Parent = card
+	local veilCorner = Instance.new("UICorner")
+	veilCorner.CornerRadius = UDim.new(0.06, 0)
+	veilCorner.Parent = veil
+	local veilText = label(veil, {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.8, 0.1),
+		Font = FONT,
+		Text = "BANNIR",
+		TextColor3 = Color3.new(1, 1, 1),
+		ZIndex = 17,
+	})
+	outline(veilText, 2, Color3.fromRGB(40, 0, 5))
+	table.insert(banishVeils, veil)
+
 	-- Animations : apparition décalée (la carte se redresse), survol
 	card.Rotation = -8
 	task.delay(0.08 * (index - 1), function()
@@ -636,6 +807,9 @@ local function refreshChoices()
 	end
 	currentKey = value
 	sent = false
+	banishMode = false
+	table.clear(banishVeils)
+	refreshActions()
 	table.clear(cardScales)
 	for _, child in row:GetChildren() do
 		if child:IsA("GuiObject") then

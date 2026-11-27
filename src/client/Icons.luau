@@ -30,6 +30,23 @@ local PLACEHOLDER_COLORS: { [string]: Color3 } = {
 	heal = Color3.fromRGB(120, 240, 140),
 	gift = Color3.fromRGB(240, 90, 160),
 	shop = Color3.fromRGB(255, 180, 60),
+	-- Atlas meta (Config.Assets.KitAtlases.meta) tant qu'il n'est pas envoyé
+	["meta:reroll"] = Color3.fromRGB(120, 180, 255),
+	["meta:banish"] = Color3.fromRGB(240, 90, 90),
+	["meta:skip"] = Color3.fromRGB(170, 160, 200),
+	["meta:curse"] = Color3.fromRGB(200, 40, 90),
+	["meta:danger"] = Color3.fromRGB(255, 90, 60),
+	["meta:daily"] = Color3.fromRGB(255, 200, 80),
+	["meta:quest"] = Color3.fromRGB(120, 220, 140),
+	["meta:challenge"] = Color3.fromRGB(255, 205, 70),
+	["meta:mastery"] = Color3.fromRGB(200, 140, 255),
+	["meta:bestiary"] = Color3.fromRGB(120, 200, 60),
+	["meta:endless"] = Color3.fromRGB(150, 110, 255),
+	["meta:shrine"] = Color3.fromRGB(120, 230, 255),
+	["meta:hunt"] = Color3.fromRGB(245, 195, 60),
+	["meta:night"] = Color3.fromRGB(70, 80, 160),
+	["meta:goldRush"] = Color3.fromRGB(255, 215, 60),
+	["meta:swarm"] = Color3.fromRGB(225, 60, 35),
 }
 
 local function setProps(instance: Instance, props: { [string]: any }?)

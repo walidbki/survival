@@ -51,6 +51,16 @@ function EnemyProtocol.decode(b: buffer, callback: (id: number, x: number, z: nu
 	end
 end
 
+-- Octet de variante : index de variante sur 5 bits (1..31), pouvoir d'élite sur les 3 bits
+-- du haut (0 = pas une élite, sinon index dans Config.Elites.Affixes)
+function EnemyProtocol.packVariant(variantIndex: number, affix: number): number
+	return bit32.bor(bit32.band(variantIndex, 31), bit32.lshift(bit32.band(affix, 7), 5))
+end
+
+function EnemyProtocol.unpackVariant(byte: number): (number, number)
+	return bit32.band(byte, 31), bit32.rshift(byte, 5)
+end
+
 -- Direction horizontale -> angle compatible avec CFrame.Angles(0, yaw, 0)
 function EnemyProtocol.yawFromDirection(direction: Vector3): number
 	return math.atan2(-direction.X, -direction.Z)

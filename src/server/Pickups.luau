@@ -135,6 +135,29 @@ local function vacuum(player: Player)
 	end
 end
 
+-- Début de pause entre deux vagues : gemmes, pièces et coffres vont au joueur le plus proche
+-- (soins et aimants restent au sol)
+function Pickups.collectAll(collectors: { Collector })
+	if #collectors == 0 then
+		return
+	end
+	local best = collectors[1].player
+	for i = #items, 1, -1 do
+		local item = items[i]
+		if item.kind == KIND.gem or item.kind == KIND.coin or item.kind == KIND.chest then
+			-- (joueur le plus proche, sans dépendre de l'ordre de définition de nearest)
+			local player, bestDist = best, math.huge
+			for _, c in collectors do
+				local d = (c.position - item.position).Magnitude
+				if d < bestDist then
+					player, bestDist = c.player, d
+				end
+			end
+			collectAt(i, player)
+		end
+	end
+end
+
 -- Joueur le plus proche d'une position
 local function nearest(collectors: { Collector }, position: Vector3): Player
 	local best, bestDist = collectors[1].player, math.huge

@@ -14,6 +14,7 @@ local Trace = require(ReplicatedStorage.Shared.Trace)
 local initStart = os.clock()
 local Config = require(ReplicatedStorage.Shared.Config)
 local Icons = require(script.Parent.Icons)
+local HubPanels = require(script.Parent.HubPanels)
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -204,10 +205,6 @@ local function button3d(parent: Instance, labelText: string, style: ButtonStyle,
 	}
 end
 
-local function formatTime(seconds: number): string
-	return string.format("%02d:%02d", seconds // 60, seconds % 60)
-end
-
 ---------------------------------------------------------------------------
 -- Fond et panneau
 ---------------------------------------------------------------------------
@@ -351,7 +348,7 @@ recordScale.Parent = recordPill
 
 local statsFrame = Instance.new("Frame")
 statsFrame.Position = UDim2.fromScale(0.03, 0.195)
-statsFrame.Size = UDim2.fromScale(0.94, 0.6)
+statsFrame.Size = UDim2.fromScale(0.94, 0.5)
 statsFrame.BackgroundTransparency = 1
 statsFrame.Parent = summaryPage
 
@@ -446,24 +443,84 @@ local function statRow(col: Frame, order: number, iconName: string, name: string
 end
 
 local ROW = 0.22 -- 4 lignes par colonne, espacées de 0.04
-local timeValue = statRow(leftColumn, 1, "time", "Temps survécu", ROW)
+local waveValue = statRow(leftColumn, 1, "trophy", "Vague atteinte", ROW)
 local killsValue = statRow(leftColumn, 2, "skull", "Ennemis vaincus", ROW)
 local levelValue = statRow(leftColumn, 3, "levelUp", "Niveau atteint", ROW)
-local bestValue = statRow(leftColumn, 4, "trophy", "Meilleur temps", ROW)
+local clearedValue = statRow(leftColumn, 4, "chest", "Vagues terminées", ROW)
 local pickedValue = statRow(rightColumn, 1, "coins", "Pièces ramassées", ROW)
 local bonusValue = statRow(rightColumn, 2, "gift", "Bonus de fin", ROW)
 local totalValue = statRow(rightColumn, 3, "coins", "Gain total", ROW * 2 + 0.04, true)
 
+-- Récompenses de la partie (défis, quêtes, maîtrise, danger débloqué…) : bande de pastilles
+-- qui défile horizontalement (RunSummary.rewards, calculé par Meta.luau)
+local rewardsStrip = Instance.new("ScrollingFrame")
+rewardsStrip.Name = "Rewards"
+rewardsStrip.Position = UDim2.fromScale(0.03, 0.715)
+rewardsStrip.Size = UDim2.fromScale(0.94, 0.09)
+rewardsStrip.BackgroundTransparency = 1
+rewardsStrip.BorderSizePixel = 0
+rewardsStrip.ScrollBarThickness = 3
+rewardsStrip.ScrollBarImageColor3 = GOLD
+rewardsStrip.ScrollingDirection = Enum.ScrollingDirection.X
+rewardsStrip.AutomaticCanvasSize = Enum.AutomaticSize.X
+rewardsStrip.CanvasSize = UDim2.new()
+rewardsStrip.Parent = summaryPage
+local rewardsLayout = Instance.new("UIListLayout")
+rewardsLayout.FillDirection = Enum.FillDirection.Horizontal
+rewardsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+rewardsLayout.Padding = UDim.new(0, 8)
+rewardsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+rewardsLayout.Parent = rewardsStrip
+
+local function rewardChip(order: number, caption: string, coins: number, highlight: boolean?)
+	local chip = Instance.new("Frame")
+	chip.LayoutOrder = order
+	chip.AutomaticSize = Enum.AutomaticSize.X
+	chip.Size = UDim2.new(0, 0, 0.82, 0)
+	chip.BackgroundColor3 = WHITE
+	chip.Parent = rewardsStrip
+	corner(chip, UDim.new(1, 0))
+	if highlight then
+		gradient(chip, Color3.fromRGB(255, 225, 110), GOLD_DARK)
+	else
+		gradient(chip, Color3.fromRGB(70, 55, 115), Color3.fromRGB(40, 30, 70))
+	end
+	border(chip, 1.5, DARK)
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft = UDim.new(0, 12)
+	padding.PaddingRight = UDim.new(0, 12)
+	padding.Parent = chip
+	local label = text(chip, {
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromScale(0, 0.66),
+		Position = UDim2.fromScale(0, 0.17),
+		TextScaled = false,
+		TextSize = 15,
+		Text = if coins > 0 then string.format("%s  +%d", caption, coins) else caption,
+		TextColor3 = if highlight then Color3.fromRGB(70, 35, 0) else WHITE,
+		StrokeThickness = if highlight then 0 else 1.5,
+	})
+	label.TextXAlignment = Enum.TextXAlignment.Left
+end
+
 local shopButton = button3d(summaryPage, "Boutique", STYLE_GOLD, "shop", {
 	AnchorPoint = Vector2.new(0, 1),
 	Position = UDim2.fromScale(0.03, 0.965),
-	Size = UDim2.fromScale(0.455, 0.15),
+	Size = UDim2.fromScale(0.3, 0.15),
+})
+local progressButton = button3d(summaryPage, "Défis", STYLE_PURPLE, "trophy", {
+	AnchorPoint = Vector2.new(0.5, 1),
+	Position = UDim2.fromScale(0.5, 0.965),
+	Size = UDim2.fromScale(0.3, 0.15),
 })
 local replayButton = button3d(summaryPage, "Rejouer", STYLE_GREEN, nil, {
 	AnchorPoint = Vector2.new(1, 1),
 	Position = UDim2.fromScale(0.97, 0.965),
-	Size = UDim2.fromScale(0.455, 0.15),
+	Size = UDim2.fromScale(0.3, 0.15),
 })
+progressButton.onClick(function()
+	HubPanels.open("quests")
+end)
 
 ---------------------------------------------------------------------------
 -- Page boutique
@@ -619,7 +676,18 @@ local function refreshShop()
 			TweenService:Create(card.scale, TweenInfo.new(0.4, Enum.EasingStyle.Back), { Scale = 1 }):Play()
 		end
 		shownRanks[perk.Id] = rank
-		if rank >= perk.Max then
+		local lockedBy = perk.Unlock and not (HubPanels.meta().challenges or {})[perk.Unlock]
+		if lockedBy then
+			-- Bonus verrouillé : le nom du défi qui le débloque
+			local challengeTitle = perk.Unlock
+			for _, challenge in Config.Challenges do
+				if challenge.Id == perk.Unlock then
+					challengeTitle = challenge.Title
+				end
+			end
+			card.buy.label.Text = "Défi : " .. challengeTitle
+			card.buy.setStyle(STYLE_GREY)
+		elseif rank >= perk.Max then
 			card.buy.label.Text = "MAX"
 			card.buy.setStyle(STYLE_GREY)
 		else
@@ -630,6 +698,7 @@ local function refreshShop()
 	end
 end
 player:GetAttributeChangedSignal("Coins"):Connect(refreshShop)
+player:GetAttributeChangedSignal("MetaData"):Connect(refreshShop)
 for _, perk in Config.Shop do
 	player:GetAttributeChangedSignal("Perk_" .. perk.Id):Connect(refreshShop)
 end
@@ -651,6 +720,8 @@ local function showPage(shop: boolean)
 	shopPage.Visible = shop
 	if shop then
 		setRibbon("BOUTIQUE", Color3.fromRGB(170, 140, 240), Color3.fromRGB(90, 60, 170))
+	elseif workspace:GetAttribute("RunMode") == "endless" then
+		setRibbon("FIN DE LA COURSE", Color3.fromRGB(170, 140, 240), Color3.fromRGB(90, 60, 170))
 	elseif victory then
 		setRibbon("VICTOIRE !", GOLD, GOLD_DARK)
 	else
@@ -695,6 +766,12 @@ local function plus(n: number): string
 	return "+" .. n
 end
 
+-- « 7/10 » (« 12 » en Sans fin, au-delà des vagues prévues)
+local function waveText(n: number): string
+	local count = Config.Run.WaveCount
+	return if n <= count then string.format("%d/%d", n, count) else tostring(n)
+end
+
 local function refreshSummary(animate: boolean)
 	local summary: any = {}
 	local raw = player:GetAttribute("RunSummary")
@@ -705,13 +782,13 @@ local function refreshSummary(animate: boolean)
 		end
 	end
 	local values = {
-		{ timeValue, summary.time or workspace:GetAttribute("RunTime") or 0, formatTime },
+		{ waveValue, summary.wave or workspace:GetAttribute("RunWave") or 1, waveText },
 		{ killsValue, summary.kills or workspace:GetAttribute("RunKills") or 0, tostring },
 		{ levelValue, summary.level or player:GetAttribute("Level") or 1, tostring },
 		{ pickedValue, summary.picked or 0, plus },
 		{ bonusValue, summary.bonus or 0, plus },
 		{ totalValue, summary.total or 0, plus },
-		{ bestValue, player:GetAttribute("BestTime") or 0, formatTime },
+		{ clearedValue, summary.cleared or 0, tostring },
 	}
 	for i, entry in values do
 		if animate then
@@ -721,6 +798,29 @@ local function refreshSummary(animate: boolean)
 		end
 	end
 	recordPill.Visible = summary.record == true
+
+	-- Récompenses : mode et danger d'abord, puis défis, quêtes, maîtrise…
+	for _, child in rewardsStrip:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+	local order = 0
+	local mode = summary.mode or workspace:GetAttribute("RunMode") or "normal"
+	local difficulty = summary.difficulty or workspace:GetAttribute("RunDifficulty") or 1
+	local modeName = if mode == "daily" then "Défi du jour" elseif mode == "endless" then "Sans fin" else "Normal"
+	order += 1
+	rewardChip(order, string.format("%s · danger %d", modeName, difficulty), 0)
+	for _, reward in summary.rewards or {} do
+		order += 1
+		rewardChip(order, tostring(reward.t), tonumber(reward.c) or 0, (tonumber(reward.c) or 0) > 0)
+	end
+	local mastery = summary.mastery
+	if type(mastery) == "table" and (mastery.gain or 0) > 0 then
+		order += 1
+		rewardChip(order, string.format("Maîtrise +%d XP", mastery.gain), 0)
+	end
+	rewardsStrip.CanvasPosition = Vector2.zero
 end
 
 local function playIntro()

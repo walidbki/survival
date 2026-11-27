@@ -3,6 +3,7 @@
 #   uv run --with numpy --with pillow python tools/prepare_ui_fx.py
 #   uv run --with numpy --with pillow python tools/prepare_ui_fx.py ui_icons   (second atlas seul)
 #   uv run --with numpy --with pillow python tools/prepare_ui_fx.py characters (persos : icônes + portraits)
+#   uv run --with numpy --with pillow python tools/prepare_ui_fx.py meta       (icônes méta + carte malédiction)
 #
 # Interface (fond magenta -> transparence) :
 #   - icons.png : les 4 planches de 2x2 icônes rangées dans un atlas 4x4 de cases de 256 px
@@ -207,6 +208,31 @@ def build_characters():
     save(bleed(sheet, passes=2), OUT_UI, "portraits.png")
 
 
+def build_meta():
+    """Méta-progression : atlas meta_icons.png (PNG transparent ChatGPT, 4x4) et cadre card_curse.png."""
+    print("Méta")
+    CELL = 256
+    img = clean_alpha(load_rgba(SRC_UI, "meta_icons.png"))
+    atlas = np.zeros((4 * CELL, 4 * CELL, 4), np.float32)
+    for i, part in enumerate(grid_cells(img, 4, 4)):
+        r, c = divmod(i, 4)
+        atlas[r * CELL:(r + 1) * CELL, c * CELL:(c + 1) * CELL] = fit_cell(crop_alpha(part), CELL)
+    save(bleed(atlas, passes=2), OUT_UI, "meta_icons.png")
+    # cadre violet : détourage strict pour garder les reflets violets proches du fond magenta
+    # et ne rendre transparent que le fond relié aux bords (pas les reflets dans la carte).
+    from PIL import ImageDraw
+    rgba = key_magenta_strict(load(SRC_UI, "card_curse.png"))
+    hole = Image.fromarray(((rgba[..., 3] < 0.98) * 255).astype(np.uint8), "L").copy()
+    h, w = rgba.shape[:2]
+    for seed in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+        if hole.getpixel(seed) == 255:
+            ImageDraw.floodfill(hole, seed, 128)
+    inside = np.asarray(hole) != 128
+    rgba[..., 3] = np.where(inside, 1.0, rgba[..., 3])
+    card = crop_alpha(rgba, margin=0)
+    save(resize(card, 640, 960), OUT_UI, "card_curse.png")
+
+
 def main():
     print("Interface")
     CELL = 256
@@ -240,5 +266,8 @@ if __name__ == "__main__":
         sys.exit(0)
     if sys.argv[1:] == ["characters"]:  # atlas et portraits des personnages
         build_characters()
+        sys.exit(0)
+    if sys.argv[1:] == ["meta"]:  # icônes de méta-progression et carte de malédiction
+        build_meta()
         sys.exit(0)
     main()

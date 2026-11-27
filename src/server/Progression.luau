@@ -24,12 +24,15 @@ local RunService = game:GetService("RunService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Trace = require(ReplicatedStorage.Shared.Trace)
 local Profiles = require(script.Parent.Profiles)
+local RunMods = require(script.Parent.RunMods)
 
 local progressCfg = Config.Progression
 local playerCfg = Config.Player
 local chooseRemote = ReplicatedStorage.Remotes.ChooseUpgrade :: RemoteEvent
 local closeChestRemote = ReplicatedStorage.Remotes.CloseChest :: RemoteEvent
 local chooseCharacterRemote = ReplicatedStorage.Remotes.ChooseCharacter :: RemoteEvent
+-- Actions sur les cartes : ("reroll") | ("skip") | ("banish", id)
+local cardActionRemote = ReplicatedStorage.Remotes.CardAction :: RemoteEvent
 
 type State = {
 	character: string, -- Id dans Config.Characters
@@ -38,6 +41,7 @@ type State = {
 	xp: number,
 	stats: { [string]: number },
 	taken: { [string]: number }, -- id du bonus -> nombre de fois pris
+	banished: { [string]: boolean }, -- cartes bannies pour la partie
 	pendingLevels: number, -- niveaux gagnés dont le bonus n'est pas encore choisi
 	choices: { string }?, -- cartes affichées en ce moment
 	choiceLevel: number, -- niveau correspondant aux cartes affichées
@@ -100,6 +104,8 @@ local function publish(player: Player, state: State)
 	)
 	local chest = state.chest
 	player:SetAttribute("ChestRewards", if chest then state.chestCount .. "|" .. table.concat(chest, ",") else "")
+	-- Cartes et coffres en attente (montrés l'un après l'autre)
+	player:SetAttribute("PendingCards", state.pendingLevels + state.pendingChests)
 	player:SetAttribute("Dead", state.dead)
 	player:SetAttribute("Character", state.character)
 	player:SetAttribute("CharacterPick", state.picking)
@@ -109,9 +115,16 @@ end
 
 -- Bonus encore disponible : pas au maximum, bonus requis pris, et pour une évolution,
 -- tous les bonus de RequiresMax au maximum
-local function isAvailable(state: State, upgrade): boolean
+local function isAvailable(player: Player, state: State, upgrade): boolean
 	local taken = state.taken
 	if upgrade.Character and upgrade.Character ~= state.character then
+		return false
+	end
+	if state.banished[upgrade.Id] then
+		return false
+	end
+	-- Carte débloquée par un défi
+	if upgrade.Unlock and not Profiles.hasChallenge(player, upgrade.Unlock) then
 		return false
 	end
 	if (taken[upgrade.Id] or 0) >= upgrade.Max then
@@ -131,12 +144,23 @@ local function isAvailable(state: State, upgrade): boolean
 	return true
 end
 
--- Tire jusqu'à `count` bonus différents parmi ceux disponibles ; les évolutions passent d'abord
-local function drawChoices(state: State, count: number): { string }
-	local evolutions, others = {}, {}
+-- Tire jusqu'à `count` bonus différents parmi ceux disponibles ; les évolutions passent d'abord.
+-- withCurse : une malédiction peut remplacer la dernière carte (cartes de niveau seulement).
+-- exclude : ids à ne pas tirer (cartes déjà affichées, pour un bannissement).
+local function drawChoices(player: Player, state: State, count: number, withCurse: boolean?, exclude: { string }?): { string }
+	local evolutions, others, curses = {}, {}, {}
 	for _, upgrade in Config.Upgrades do
-		if isAvailable(state, upgrade) then
-			table.insert(if upgrade.Kind == "evolution" then evolutions else others, upgrade.Id)
+		if exclude and table.find(exclude, upgrade.Id) then
+			continue
+		end
+		if isAvailable(player, state, upgrade) then
+			if upgrade.Kind == "evolution" then
+				table.insert(evolutions, upgrade.Id)
+			elseif upgrade.Kind == "curse" then
+				table.insert(curses, upgrade.Id)
+			else
+				table.insert(others, upgrade.Id)
+			end
 		end
 	end
 	local choices = {}
@@ -146,7 +170,21 @@ local function drawChoices(state: State, count: number): { string }
 	while #choices < count and #others > 0 do
 		table.insert(choices, table.remove(others, math.random(#others)))
 	end
+	local cursesCfg = Config.Curses
+	if withCurse and #curses > 0 and (state.level - state.pendingLevels + 1) >= cursesCfg.MinLevel and math.random() < cursesCfg.Chance then
+		local curse = curses[math.random(#curses)]
+		if #choices >= count and #choices > 1 then
+			choices[#choices] = curse
+		elseif #choices < count then
+			table.insert(choices, curse)
+		end
+	end
 	return choices
+end
+
+-- Cartes proposées à chaque niveau (moins au danger « Choix restreint »)
+local function choiceCount(): number
+	return math.max(1, progressCfg.ChoiceCount - RunMods.get("CardsLess"))
 end
 
 local function applyUpgrade(state: State, upgrade)
@@ -168,6 +206,11 @@ local function applyUpgrade(state: State, upgrade)
 			stats[effect.Stat] *= effect.Mult
 		end
 	end
+	-- PV max réduits (malédiction) : les PV actuels suivent
+	state.health = math.min(state.health, stats.MaxHealth)
+	if upgrade.Kind == "curse" then
+		RunMods.addCurse(upgrade)
+	end
 	state.taken[upgrade.Id] = (state.taken[upgrade.Id] or 0) + 1
 end
 
@@ -187,13 +230,13 @@ local function rollChestCount(): number
 end
 
 -- Ouvre le prochain coffre en attente, sinon prépare les cartes du prochain niveau
-local function offerNext(state: State)
+local function offerNext(player: Player, state: State)
 	if isWaiting(state) or state.dead then
 		return
 	end
 	while state.pendingChests > 0 do
 		state.pendingChests -= 1
-		local rewards = drawChoices(state, rollChestCount())
+		local rewards = drawChoices(player, state, rollChestCount())
 		if #rewards > 0 then
 			-- Les bonus du coffre sont appliqués tout de suite ; l'écran ne fait que les montrer
 			for _, id in rewards do
@@ -208,7 +251,7 @@ local function offerNext(state: State)
 	if state.pendingLevels <= 0 then
 		return
 	end
-	local choices = drawChoices(state, progressCfg.ChoiceCount)
+	local choices = drawChoices(player, state, choiceCount(), true)
 	if #choices == 0 then
 		state.pendingLevels = 0 -- tous les bonus sont au max
 		return
@@ -228,6 +271,11 @@ local function newState(player: Player, characterId: string, picking: boolean): 
 		stats[name] *= mult
 	end
 	Profiles.applyPerks(player, stats, character.Id)
+	-- Maîtrise du personnage : dégâts en plus
+	stats.DamageMult *= 1 + Config.Mastery.DamagePerLevel * Profiles.masteryLevel(player, character.Id)
+	-- Modificateurs de la partie (défi du jour)
+	stats.MaxHealth *= RunMods.get("PlayerHealth")
+	stats.XpMultiplier *= RunMods.get("PlayerXp")
 	return {
 		character = character.Id,
 		picking = picking,
@@ -235,6 +283,7 @@ local function newState(player: Player, characterId: string, picking: boolean): 
 		xp = 0,
 		stats = stats,
 		taken = {},
+		banished = {},
 		pendingLevels = 0,
 		choices = nil,
 		choiceLevel = 0,
@@ -281,17 +330,90 @@ chooseRemote.OnServerEvent:Connect(function(player: Player, upgradeId: unknown)
 	Trace.mark(player.Name .. " choisit " .. upgradeId)
 	state.choices = nil
 	state.pendingLevels -= 1
-	offerNext(state)
+	offerNext(player, state)
 	publish(player, state)
 end)
 
-chooseCharacterRemote.OnServerEvent:Connect(function(player: Player, characterId: unknown)
+-- Relancer / passer / bannir (charges : stats Rerolls, Skips, Banishes)
+cardActionRemote.OnServerEvent:Connect(function(player: Player, action: unknown, upgradeId: unknown)
+	local state = states[player]
+	local choices = state and state.choices
+	if not state or not choices then
+		return
+	end
+	local stats = state.stats
+	if action == "reroll" and stats.Rerolls >= 1 then
+		local fresh = drawChoices(player, state, choiceCount(), true)
+		if #fresh == 0 then
+			return
+		end
+		stats.Rerolls -= 1
+		state.choices = fresh
+		Trace.mark(player.Name .. " relance les cartes")
+	elseif action == "skip" and stats.Skips >= 1 then
+		stats.Skips -= 1
+		state.health = math.min(stats.MaxHealth, state.health + stats.MaxHealth * Config.CardActions.SkipHeal * RunMods.get("Healing"))
+		state.choices = nil
+		state.pendingLevels -= 1
+		Trace.mark(player.Name .. " passe les cartes")
+		offerNext(player, state)
+	elseif action == "banish" and stats.Banishes >= 1 and type(upgradeId) == "string" then
+		local index = table.find(choices, upgradeId)
+		if not index then
+			return
+		end
+		stats.Banishes -= 1
+		state.banished[upgradeId] = true
+		-- La carte bannie est remplacée par une autre (pas une de celles déjà affichées)
+		local replacement = drawChoices(player, state, 1, false, choices)
+		if replacement[1] then
+			choices[index] = replacement[1]
+		else
+			table.remove(choices, index)
+		end
+		-- Nouvelle table : la valeur de l'attribut change, l'interface redessine les cartes
+		state.choices = table.clone(choices)
+		if #state.choices == 0 then
+			state.choices = nil
+			state.pendingLevels -= 1
+			offerNext(player, state)
+		end
+		Trace.mark(player.Name .. " bannit " .. upgradeId)
+	else
+		return
+	end
+	publish(player, state)
+end)
+
+-- Personnage, et pour le premier joueur du serveur, réglages de la partie :
+-- options = { mode = "normal" | "daily" | "endless", difficulty = n }
+chooseCharacterRemote.OnServerEvent:Connect(function(player: Player, characterId: unknown, options: unknown)
 	local state = states[player]
 	if not state or not state.picking or type(characterId) ~= "string" then
 		return
 	end
+	-- Réglages de la partie (validés : danger débloqué, mode Sans fin débloqué)
+	local isLeader = Players:GetPlayers()[1] == player
+	if isLeader and not RunMods.locked and type(options) == "table" then
+		local mode = (options :: any).mode
+		local difficulty = tonumber((options :: any).difficulty) or 1
+		if mode ~= "daily" and mode ~= "endless" then
+			mode = "normal"
+		end
+		if mode == "endless" and not Profiles.hasChallenge(player, "win1") then
+			mode = "normal"
+		end
+		difficulty = math.clamp(math.floor(difficulty), 1, Profiles.maxDifficulty(player))
+		RunMods.setup(mode, difficulty)
+		Profiles.setRunChoice(player, mode, difficulty)
+		Trace.mark(string.format("partie : mode %s, danger %d", mode, RunMods.difficulty))
+	end
+	-- Défi du jour : personnage imposé
+	if RunMods.mode == "daily" then
+		characterId = RunMods.dailyRules(RunMods.today()).character
+	end
 	-- Validation : personnage existant et jouable
-	local character = Config.getCharacter(characterId)
+	local character = Config.getCharacter(characterId :: string)
 	if not character or not character.Ready then
 		return
 	end
@@ -309,7 +431,7 @@ closeChestRemote.OnServerEvent:Connect(function(player: Player)
 		return
 	end
 	state.chest = nil
-	offerNext(state)
+	offerNext(player, state)
 	publish(player, state)
 end)
 
@@ -337,7 +459,7 @@ function Progression.addXp(player: Player, amount: number)
 		state.pendingLevels += 1
 		Trace.mark(player.Name .. " passe niveau " .. state.level)
 	end
-	offerNext(state)
+	offerNext(player, state)
 	publish(player, state)
 end
 
@@ -356,7 +478,7 @@ function Progression.queueChest(player: Player)
 		return
 	end
 	state.pendingChests += 1
-	offerNext(state)
+	offerNext(player, state)
 	publish(player, state)
 end
 
@@ -370,7 +492,11 @@ function Progression.damage(player: Player, amount: number): string?
 	if now < state.hurtUntil then
 		return nil
 	end
-	state.health -= amount
+	-- Test (Studio) : workspace:SetAttribute("DebugGodMode", true) rend invincible
+	if RunService:IsStudio() and workspace:GetAttribute("DebugGodMode") then
+		return nil
+	end
+	state.health -= amount * state.stats.DamageTakenMult
 	state.hurtUntil = now + playerCfg.HurtInvulnerability
 	if state.health > 0 then
 		publishHealth(player, state)
@@ -399,14 +525,30 @@ function Progression.heal(player: Player, amount: number)
 	if not state or state.dead then
 		return
 	end
-	state.health = math.min(state.health + amount, state.stats.MaxHealth)
+	state.health = math.min(state.health + amount * RunMods.get("Healing"), state.stats.MaxHealth)
 	publishHealth(player, state)
+end
+
+-- Nombre de bonus d'un genre pris pendant la partie ("evolution", "curse")
+function Progression.countTaken(player: Player, kind: string): number
+	local state = states[player]
+	local count = 0
+	if state then
+		for id, n in state.taken do
+			local upgrade = upgradesById[id]
+			if upgrade and upgrade.Kind == kind then
+				count += n
+			end
+		end
+	end
+	return count
 end
 
 -- Régénération (appelée à chaque tick de simulation)
 function Progression.update(dt: number)
+	local healing = RunMods.get("Healing")
 	for player, state in states do
-		local regen = state.stats.Regen
+		local regen = state.stats.Regen * healing
 		if regen > 0 and not state.dead and state.health < state.stats.MaxHealth then
 			state.health = math.min(state.health + regen * dt, state.stats.MaxHealth)
 			publishHealth(player, state)

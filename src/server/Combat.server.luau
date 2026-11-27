@@ -9,8 +9,8 @@
 --   * L'affichage (modèles, interpolation, bonds, effets) est fait par
 --     EnemyVisuals.client.luau.
 --
--- Déroulement de la partie (Config.Run) : vagues selon le chrono, hordes en cercle,
--- boss à heures fixes, boss final = victoire (Run.luau). Les slimes tués laissent des
+-- Déroulement de la partie (Config.Run) : vagues au nombre de slimes, hordes en cercle,
+-- boss de vague, boss final = victoire (Run.luau). Les slimes tués laissent des
 -- gemmes d'XP et parfois des objets (Pickups.luau). Les attaques retirent des PV
 -- au joueur (Progression.damage).
 
@@ -28,9 +28,18 @@ local Run = require(script.Parent.Run)
 local Pickups = require(script.Parent.Pickups)
 local KnightKit = require(script.Parent.KnightKit)
 local RangerKit = require(script.Parent.RangerKit)
+local RunMods = require(script.Parent.RunMods)
+local Meta = require(script.Parent.Meta)
+local Events = require(script.Parent.Events)
+local Projectiles = require(script.Parent.Projectiles)
+local Hazards = require(script.Parent.Hazards)
 local Trace = require(ReplicatedStorage.Shared.Trace)
 
 local enemyCfg = Config.Enemy
+local behaviorCfg = enemyCfg.Behaviors
+local bossAttackCfg = enemyCfg.BossAttacks
+local eliteCfg = Config.Elites
+local endlessCfg = Config.Endless
 local fireCfg = Config.Fireball
 local runCfg = Config.Run
 local pickupCfg = Config.Pickups
@@ -77,10 +86,26 @@ type Enemy = {
 	stunUntil: number, -- immobilisé jusqu'à (pièges du Rôdeur)
 	markUntil: number, -- marqué jusqu'à (Marque du chasseur) : subit markMult × dégâts
 	markMult: number,
+	-- Élites et comportements (Config.Elites, Config.Enemy.Behaviors)
+	affix: number, -- 0 = pas une élite, sinon index dans Config.Elites.Affixes
+	behavior: string?, -- Behavior de la variante
+	damageTaken: number, -- multiplie les dégâts subis (élite Blindée)
+	regen: number, -- PV rendus par seconde (élite Régénérante)
+	nextTrail: number, -- prochaine flaque (élite Toxique)
+	nextShot: number, -- prochain tir (Cracheur)
+	fuseHazard: number?, -- explosion annoncée en cours (Kamikaze)
+	flee: boolean, -- fuit le joueur (chasse)
+	enraged: boolean, -- boss sous la moitié de sa vie
+	nextBossAttack: number,
 }
 
 local enemies: { Enemy } = {}
 local bosses: { Enemy } = {} -- aussi dans `enemies`, mais PAS dans la grille (trop gros)
+local wardens: { Enemy } = {} -- Gardiens en vie (aussi dans `enemies`) : protègent leurs voisins
+-- Apparitions différées (Diviseur, renforts des boss) : jamais au milieu d'une boucle sur les ennemis
+local pendingSpawns: { { name: string, position: Vector3 } } = {}
+-- Résurrections pendant ce tick : les slimes autour sont soufflés
+local pendingBlasts: { Vector3 } = {}
 local pool: { Enemy } = {} -- tables réutilisées (pas d'allocation à chaque apparition)
 local rootPositions: { [BasePart]: Vector3 } = {} -- positions des joueurs pour ce tick (au sol)
 local nextId = 0
@@ -109,15 +134,10 @@ local ignites: { number } = {} -- paires (id ennemi, durée de brûlure en dixi�
 -- Vagues
 ---------------------------------------------------------------------------
 
+-- Réglages de la vague en cours (après la dernière, en Sans fin : ceux de la dernière)
 local function currentWave()
-	local time = Run.getTime()
-	local wave = runCfg.Waves[1]
-	for _, w in runCfg.Waves do
-		if time >= w.Time then
-			wave = w
-		end
-	end
-	return wave
+	local waves = runCfg.Waves
+	return waves[math.clamp(Run.getWave(), 1, #waves)]
 end
 
 local function pickVariantIndex(weights: { [string]: number }): number
@@ -133,6 +153,34 @@ local function pickVariantIndex(weights: { [string]: number }): number
 		end
 	end
 	return 1
+end
+
+-- Densité des apparitions : danger, malédictions, mode Sans fin (de plus en plus après la
+-- dernière vague)
+local function density(): number
+	local d = RunMods.get("Density")
+	local over = Run.getWave() - runCfg.WaveCount
+	if RunMods.mode == "endless" and over > 0 then
+		d *= 1 + endlessCfg.DensityPerWave * over
+	end
+	return d
+end
+
+-- Élite ? Renvoie l'index du pouvoir (Config.Elites.Affixes), 0 sinon
+local function rollAffix(variant): number
+	if variant.Boss or eliteCfg.Excluded[variant.Name] then
+		return 0
+	end
+	local wave = Run.getWave()
+	if wave < eliteCfg.MinWave then
+		return 0
+	end
+	local chance = math.min(eliteCfg.MaxChance, eliteCfg.BaseChance + eliteCfg.ChancePerWave * (wave - 1))
+		* RunMods.get("EliteChance")
+	if math.random() < chance then
+		return math.random(#eliteCfg.Affixes)
+	end
+	return 0
 end
 
 ---------------------------------------------------------------------------
@@ -212,28 +260,48 @@ local function spawnPositionAround(around: Vector3, minDistance: number, maxDist
 	return clampToArena(position, 4)
 end
 
-local function spawnEnemy(variantIndex: number, position: Vector3): Enemy
+-- affix : nil = tirage au hasard (élite ou non), 0 = jamais élite, n = ce pouvoir
+local function spawnEnemy(variantIndex: number, position: Vector3, affix: number?): Enemy
 	local variant = enemyCfg.Variants[variantIndex]
+	local affixIndex = if affix == nil then rollAffix(variant) else affix
+	local affixCfg = eliteCfg.Affixes[affixIndex]
+	local isBoss = variant.Boss == true
 
 	local enemy: Enemy = table.remove(pool) or ({ fireballHitAt = {} } :: any)
 	enemy.id = allocateId()
 	enemy.variantIndex = variantIndex
-	enemy.speed = variant.Speed
+	enemy.speed = variant.Speed * RunMods.get("EnemySpeed") * (if affixCfg then affixCfg.SpeedMult or 1 else 1)
 	enemy.position = position
 	enemy.facing = Vector3.new(0, 0, -1)
-	enemy.health = variant.Health * Run.healthMult()
+	enemy.health = variant.Health
+		* Run.healthMult()
+		* (if isBoss then RunMods.get("BossHealth") else 1)
+		* (if affixCfg then eliteCfg.HealthMult else 1)
 	enemy.maxHealth = enemy.health
-	enemy.damage = variant.Damage * Run.damageMult()
-	enemy.radius = enemyCfg.Width * variant.Scale * 0.5
+	enemy.damage = variant.Damage * Run.damageMult() * (if affixCfg then eliteCfg.DamageMult else 1)
+	enemy.radius = enemyCfg.Width * variant.Scale * 0.5 * (if affixCfg then eliteCfg.ScaleMult else 1)
 	enemy.reach = enemyCfg.AttackRange + (enemy.radius - BASE_RADIUS)
 	enemy.position = TreeObstacles.pushOut(position, enemy.radius * TREE_BODY)
-	enemy.isBoss = variant.Boss == true
+	enemy.isBoss = isBoss
+	enemy.affix = affixIndex
+	enemy.behavior = variant.Behavior
+	enemy.damageTaken = if affixCfg then affixCfg.DamageTaken or 1 else 1
+	enemy.regen = if affixCfg and affixCfg.RegenPerSecond then affixCfg.RegenPerSecond * enemy.maxHealth else 0
+	enemy.nextTrail = 0
+	enemy.nextShot = os.clock() + math.random() * 1.5
+	enemy.fuseHazard = nil
+	enemy.flee = false
+	enemy.enraged = false
+	enemy.nextBossAttack = os.clock() + bossAttackCfg.Interval * 0.6
+	if enemy.behavior == "shield" then
+		table.insert(wardens, enemy)
+	end
 	enemy.dead = false
 	enemy.target = nil
 	enemy.nextRetarget = 0
 	enemy.nextAttack = 0
 	enemy.lungeUntil = 0
-	enemy.nextCharge = os.clock() + chargeCfg.Interval * 0.5
+	enemy.nextCharge = 0
 	enemy.chargeUntil = 0
 	enemy.burnUntil = 0
 	enemy.burnDps = 0
@@ -251,11 +319,32 @@ local function spawnEnemy(variantIndex: number, position: Vector3): Enemy
 	return enemy
 end
 
+-- Meilleur multiplicateur de butin des joueurs (carte Chance)
+local function lootMult(): number
+	local best = 1
+	for _, player in Players:GetPlayers() do
+		local stats = Progression.getStats(player)
+		if stats and stats.LootMult > best then
+			best = stats.LootMult
+		end
+	end
+	return best
+end
+
 -- Butin : gemme d'XP, et parfois pièces, soin, aimant ; coffre pour un boss
 local function dropLoot(enemy: Enemy)
 	local variant = enemyCfg.Variants[enemy.variantIndex]
 	local position = enemy.position
 	local xp = Config.Progression.XpPerKill[variant.Name] or 1
+	if enemy.affix > 0 then
+		-- Élite : grosse gemme, pièces, parfois un coffre
+		Pickups.spawn("gem", position, xp * eliteCfg.XpMult, 0.4)
+		Pickups.spawn("coin", position, eliteCfg.Coins, 1)
+		if math.random() < eliteCfg.ChestChance then
+			Pickups.spawn("chest", position, 1)
+		end
+		return
+	end
 	if enemy.isBoss then
 		local gems = 8
 		if xp > 0 then
@@ -272,17 +361,44 @@ local function dropLoot(enemy: Enemy)
 	if xp > 0 then
 		Pickups.spawn("gem", position, xp, 0.4)
 	end
+	local luck = lootMult()
 	if variant.Name == "gold" then
 		Pickups.spawn("coin", position, pickupCfg.GoldCoins, 1)
-	elseif math.random() < pickupCfg.CoinChance then
+	elseif math.random() < pickupCfg.CoinChance * luck then
 		Pickups.spawn("coin", position, 1, 1)
 	end
 	local roll = math.random()
-	if roll < pickupCfg.HealChance then
+	local healChance = pickupCfg.HealChance * luck * math.min(1, RunMods.get("Healing"))
+	if roll < healChance then
 		Pickups.spawn("heal", position, pickupCfg.HealAmount, 1)
-	elseif roll < pickupCfg.HealChance + pickupCfg.MagnetChance then
+	elseif roll < healChance + pickupCfg.MagnetChance * luck then
 		Pickups.spawn("magnet", position, 1, 1)
 	end
+end
+
+-- Mode Sans fin : un Roi tué ne termine pas la partie
+local function onKingKilled()
+	if RunMods.mode == "endless" then
+		Run.addCoinsAll(endlessCfg.KingBonus)
+		Run.announce("Le Roi tombe… mais la horde continue !", "chest")
+	else
+		Events.stop()
+		Run.finish(true)
+	end
+end
+
+-- Réduction des dégâts : Gardien à proximité (pas sur un autre Gardien ni un boss)
+local function wardenReduction(enemy: Enemy): number
+	if enemy.isBoss or enemy.behavior == "shield" or #wardens == 0 then
+		return 1
+	end
+	local shieldCfg = behaviorCfg.shield
+	for _, warden in wardens do
+		if not warden.dead and (warden.position - enemy.position).Magnitude <= shieldCfg.Radius then
+			return shieldCfg.Reduction
+		end
+	end
+	return 1
 end
 
 -- silent : pas de flash de touche (brûlure continue). source : joueur qui frappe (kits).
@@ -293,6 +409,7 @@ local function damageEnemy(enemy: Enemy, amount: number, silent: boolean?, sourc
 	if enemy.markUntil > 0 and enemy.markUntil > os.clock() then
 		amount *= enemy.markMult
 	end
+	amount *= enemy.damageTaken * wardenReduction(enemy)
 	enemy.health -= amount
 	if enemy.health > 0 then
 		if not silent then
@@ -302,25 +419,49 @@ local function damageEnemy(enemy: Enemy, amount: number, silent: boolean?, sourc
 	end
 
 	enemy.dead = true
+	local variant = enemyCfg.Variants[enemy.variantIndex]
 	Run.addKill()
 	dropLoot(enemy)
 	KnightKit.onKill(enemy, source)
 	RangerKit.onKill(enemy, source)
+	local affixCfg = eliteCfg.Affixes[enemy.affix]
+	Meta.onKill(variant.Name, if affixCfg then affixCfg.Id else nil, enemy.isBoss)
+	Events.onKill(enemy)
+	-- Kamikaze tué en gonflant : pas d'explosion
+	if enemy.fuseHazard then
+		Hazards.cancel(enemy.fuseHazard)
+		enemy.fuseHazard = nil
+	end
+	-- Diviseur : ses morceaux apparaissent au prochain tick
+	if variant.SplitInto then
+		for k = 1, variant.SplitCount or 2 do
+			local angle = (k / (variant.SplitCount or 2)) * 2 * math.pi
+			table.insert(pendingSpawns, {
+				name = variant.SplitInto,
+				position = enemy.position + Vector3.new(math.cos(angle), 0, math.sin(angle)) * 1.5,
+			})
+		end
+	end
 	local index = table.find(enemies, enemy)
 	if index then
 		-- Retrait par échange avec le dernier (l'ordre n'a pas d'importance)
 		enemies[index] = enemies[#enemies]
 		enemies[#enemies] = nil
 	end
+	if enemy.behavior == "shield" then
+		local wardenIndex = table.find(wardens, enemy)
+		if wardenIndex then
+			table.remove(wardens, wardenIndex)
+		end
+	end
 	if enemy.isBoss then
 		local bossIndex = table.find(bosses, enemy)
 		if bossIndex then
 			table.remove(bosses, bossIndex)
 		end
-		local variant = enemyCfg.Variants[enemy.variantIndex]
 		Trace.mark(variant.Name .. " vaincu")
 		if variant.Name == "king" then
-			Run.finish(true)
+			onKingKilled()
 		else
 			Run.announce("Boss vaincu ! Ramasse le coffre", "chest")
 		end
@@ -331,6 +472,70 @@ local function damageEnemy(enemy: Enemy, amount: number, silent: boolean?, sourc
 	table.insert(pool, enemy)
 end
 
+-- Retire un ennemi sans mort ni butin (slime doré de la chasse qui s'échappe)
+local function despawnEnemy(enemy: Enemy)
+	if enemy.dead then
+		return
+	end
+	enemy.dead = true
+	local index = table.find(enemies, enemy)
+	if index then
+		enemies[index] = enemies[#enemies]
+		enemies[#enemies] = nil
+	end
+	enemy.target = nil
+	enemy.burnOwner = nil
+	table.insert(pool, enemy)
+end
+
+-- Coup reçu par un joueur, quelle qu'en soit la source (contact, projectile, zone).
+-- armor : l'armure s'applique (pas pour les flaques, qui blessent par petits coups).
+local function hurtPlayer(player: Player, amount: number, enemy: Enemy?, armor: boolean?): string?
+	local stats = Progression.getStats(player)
+	if armor ~= false and stats and stats.Armor > 0 then
+		amount = math.max(1, amount - stats.Armor) -- au moins 1 dégât passe
+	end
+	if enemy then
+		amount = KnightKit.onAttacked(player, enemy, amount) -- Bouclier épineux du Chevalier
+	end
+	local result = Progression.damage(player, amount)
+	if result == "died" then
+		Run.checkAllDead()
+	elseif result == "revived" then
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if root then
+			table.insert(pendingBlasts, Vector3.new(root.Position.X, 0, root.Position.Z))
+		end
+		Run.announce("Seconde chance !", "revive")
+	end
+	return result
+end
+
+-- Explosion de Kamikaze : blesse aussi les slimes (cibles notées d'abord, frappées ensuite)
+local blastTargets: { Enemy } = {}
+local function damageEnemiesInRadius(center: Vector3, radius: number, amount: number)
+	table.clear(blastTargets)
+	for _, enemy in queryTargets(center, radius + maxHalfHeight * 1.5 + enemyCfg.SeparationRadius) do
+		if not enemy.dead and not enemy.isBoss and (enemy.position - center).Magnitude <= radius + enemy.radius then
+			table.insert(blastTargets, enemy)
+		end
+	end
+	for _, enemy in blastTargets do
+		damageEnemy(enemy, amount)
+	end
+	table.clear(blastTargets)
+end
+
+Projectiles.init(function(player: Player, amount: number)
+	hurtPlayer(player, amount, nil, true)
+end)
+Hazards.init({
+	hurtPlayer = function(player: Player, amount: number)
+		hurtPlayer(player, amount, nil, amount >= 10)
+	end,
+	damageEnemiesInRadius = damageEnemiesInRadius,
+})
+
 -- Ce que rapporte un objet ramassé (l'aimant est géré par Pickups : il attire les gemmes)
 Pickups.setHandler(function(player: Player, kind: string, value: number)
 	if kind == "gem" then
@@ -339,8 +544,10 @@ Pickups.setHandler(function(player: Player, kind: string, value: number)
 		Run.addCoins(player, value)
 	elseif kind == "heal" then
 		Progression.heal(player, value)
+		Meta.note(player, "heals", 1)
 	elseif kind == "chest" then
 		Progression.queueChest(player)
+		Meta.note(player, "chests", 1)
 	end
 end)
 
@@ -354,19 +561,47 @@ local function ignite(enemy: Enemy, now: number, dps: number, duration: number, 
 end
 
 ---------------------------------------------------------------------------
--- Hordes et boss
+-- Vagues : apparitions (fight), survivants à tuer (clear), pause (break)
 ---------------------------------------------------------------------------
 
 local hordeCfg = runCfg.Horde
-local nextHordeAt = hordeCfg.FirstAt
-local nextBossIndex = 1
-local finalBossSpawned = false
+local rushCfg = runCfg.Rush
+local hordeDone = false
+local spawnClock = 0
+-- Slimes de la vague (Config.Run.Waves[].Count × densité) et combien sont déjà apparus
+local waveQuota = 0
+local waveSpawned = 0
+local waveTotal = 0 -- plus grand nombre de slimes restants vu pendant la vague (jauge)
+
+-- Slimes encore à tuer dans la vague : ceux à venir + ceux en vie (hordes, petits compris)
+local function publishRemaining()
+	local remaining = (waveQuota - waveSpawned) + #enemies + #pendingSpawns
+	if remaining > waveTotal then
+		waveTotal = remaining
+		workspace:SetAttribute("RunWaveTotal", waveTotal)
+	end
+	Run.setRemaining(remaining)
+end
+
+-- Joueurs en vie qui ramassent tout en début de pause
+local function collectorsForBreak(): { Pickups.Collector }
+	local list = {}
+	for _, player in Players:GetPlayers() do
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local stats = Progression.getStats(player)
+		if root and stats and Progression.isAlive(player) then
+			table.insert(list, { player = player, position = flat(root.Position), radius = stats.PickupRadius })
+		end
+	end
+	return list
+end
 
 -- Un cercle de slimes se referme sur le joueur
 local function spawnHorde(root: BasePart)
 	local center = flat(root.Position)
-	local count = math.floor(hordeCfg.Count + hordeCfg.CountPerMinute * Run.getTime() / 60)
-	local weights = currentWave().Weights
+	local count = math.floor((hordeCfg.Count + hordeCfg.CountPerWave * (Run.getWave() - 1)) * density())
+	local weights = Events.spawnWeights(currentWave().Weights)
 	local offset = math.random() * 2 * math.pi
 	for i = 1, count do
 		local angle = offset + (i / count) * 2 * math.pi
@@ -382,37 +617,190 @@ local function spawnBoss(name: string, root: BasePart)
 		return
 	end
 	local variant = enemyCfg.Variants[index]
-	spawnEnemy(index, spawnPositionAround(root.Position, 50, 60))
+	spawnEnemy(index, spawnPositionAround(root.Position, 50, 60), 0)
 	Run.announce(variant.Title .. " approche !", name)
+end
+
+-- Boss de la vague : celui de Config.Run.Waves, puis en Sans fin un boss toutes les
+-- BossEvery vagues et un Roi toutes les KingEvery
+local function waveBoss(wave: number): string?
+	if wave <= runCfg.WaveCount then
+		return runCfg.Waves[math.min(wave, #runCfg.Waves)].Boss
+	end
+	if wave % endlessCfg.KingEvery == 0 then
+		return "king"
+	elseif wave % endlessCfg.BossEvery == 0 then
+		return "boss"
+	end
+	return nil
+end
+
+local function startWave(wave: number, roots: { BasePart })
+	Run.setPhase("fight", wave, 0)
+	hordeDone = false
+	spawnClock = 0
+	local cfg = currentWave()
+	waveQuota = math.max(1, math.floor(cfg.Count * density()))
+	waveSpawned = 0
+	waveTotal = 0
+	local title = if wave <= runCfg.WaveCount
+		then string.format("Vague %d/%d : %s", wave, runCfg.WaveCount, cfg.Name)
+		else string.format("Vague %d", wave)
+	Run.announce(title, "wave")
+	local root = roots[math.random(#roots)]
+	local boss = waveBoss(wave)
+	if boss then
+		spawnBoss(boss, root)
+	end
+	local event = if wave <= runCfg.WaveCount then cfg.Event else (if wave % 3 == 0 then "random" else nil)
+	if event then
+		-- L'annonce de l'événement passe juste après celle de la vague
+		task.delay(1.6, function()
+			if Run.isPlaying() and Run.getWave() == wave and Run.getPhase() == "fight" then
+				Events.start(event, getPlayerRoots())
+			end
+		end)
+	end
+end
+
+-- Fin des apparitions : les survivants foncent sur le joueur
+local function startClear()
+	Events.endWave()
+	Run.setPhase("clear", Run.getWave(), 0)
+	publishRemaining()
+	if #enemies > 0 then
+		Run.announce("Plus de renforts ! Élimine les survivants", "clear")
+	end
+end
+
+-- Tous les slimes sont morts : pause, gemmes ramassées (les cartes s'ouvrent dès le
+-- passage de niveau, en combat comme en pause)
+local function startBreak()
+	local wave = Run.getWave()
+	Run.setPhase("break", wave, runCfg.BreakDuration)
+	Pickups.collectAll(collectorsForBreak())
+	Run.announce(string.format("Vague %d terminée !", wave), "break")
 end
 
 local function updateDirector(roots: { BasePart })
 	if #roots == 0 then
 		return
 	end
-	local time = Run.getTime()
-	local root = roots[math.random(#roots)]
-	if time >= nextHordeAt then
-		while nextHordeAt <= time do
-			nextHordeAt += hordeCfg.Interval
-		end
-		spawnHorde(root)
+	-- Test (Studio) : saut direct au début d'une vague
+	local debugWave = Run.takeDebugWave()
+	if debugWave then
+		startWave(debugWave, roots)
+		return
 	end
-	local bossTime = runCfg.BossTimes[nextBossIndex]
-	if bossTime and time >= bossTime then
-		-- (Chrono avancé d'un coup en test : un seul boss pour toutes les heures passées)
-		while runCfg.BossTimes[nextBossIndex] and time >= runCfg.BossTimes[nextBossIndex] do
-			nextBossIndex += 1
+	local wave, phase, elapsed = Run.getWave(), Run.getPhase(), Run.phaseElapsed()
+	if phase == "fight" then
+		local cfg = currentWave()
+		if cfg.Horde and not hordeDone and waveSpawned >= waveQuota * hordeCfg.HordeAt then
+			hordeDone = true
+			spawnHorde(roots[math.random(#roots)])
 		end
-		spawnBoss("boss", root)
-	end
-	if not finalBossSpawned and time >= runCfg.Duration then
-		finalBossSpawned = true
-		spawnBoss("king", root)
+		publishRemaining()
+		if waveSpawned >= waveQuota then
+			startClear()
+		end
+	elseif phase == "clear" then
+		publishRemaining()
+		if #enemies == 0 and #pendingSpawns == 0 then
+			startBreak()
+		end
+	elseif phase == "break" then
+		if wave == 0 or elapsed >= runCfg.BreakDuration or (Run.takeReady() and not Progression.isPaused()) then
+			startWave(wave + 1, roots)
+		end
 	end
 end
 
-local spawnClock = 0
+---------------------------------------------------------------------------
+-- Attaques des boss (Config.Enemy.BossAttacks) : une toutes les Interval s
+---------------------------------------------------------------------------
+
+local function bossAttack(boss: Enemy, now: number, targetPos: Vector3, distance: number)
+	local variant = enemyCfg.Variants[boss.variantIndex]
+	local pattern = bossAttackCfg.Patterns[variant.Name] or { "charge" }
+	local interval = (if boss.enraged then bossAttackCfg.EnragedInterval else bossAttackCfg.Interval) * RunMods.get("BossTempo")
+	boss.nextBossAttack = now + interval
+
+	-- Attaques possibles d'ici (la charge demande que le joueur soit à portée, pas au contact)
+	local options = {}
+	for _, name in pattern do
+		if name ~= "charge" or (distance <= chargeCfg.Range and distance > boss.reach) then
+			table.insert(options, name)
+		end
+	end
+	if #options == 0 then
+		return
+	end
+	local attack = options[math.random(#options)]
+	local damageMult = Run.damageMult()
+	if attack == "charge" then
+		boss.chargeUntil = now + chargeCfg.Duration
+	elseif attack == "slam" then
+		-- Cercle annoncé autour du boss, qui reste planté pendant l'annonce
+		local slam = bossAttackCfg.Slam
+		boss.stunUntil = now + slam.Telegraph
+		Hazards.spawn("blast", boss.position, boss.radius + slam.Radius - 7, {
+			telegraph = slam.Telegraph,
+			damage = slam.Damage * damageMult,
+		})
+	elseif attack == "ring" then
+		local ring = bossAttackCfg.Ring
+		local offset = math.random() * 2 * math.pi
+		for k = 1, ring.Count do
+			local angle = offset + (k / ring.Count) * 2 * math.pi
+			local dir = Vector3.new(math.cos(angle), 0, math.sin(angle))
+			Projectiles.spawn(boss.position + dir * boss.radius, dir * ring.Speed, ring.Radius, ring.Damage * damageMult, ring.Life)
+		end
+	elseif attack == "summon" then
+		local summon = bossAttackCfg.Summon
+		for k = 1, summon.Count do
+			local angle = (k / summon.Count) * 2 * math.pi
+			table.insert(pendingSpawns, {
+				name = summon.Variant,
+				position = boss.position + Vector3.new(math.cos(angle), 0, math.sin(angle)) * (boss.radius + summon.Radius * 0.5),
+			})
+		end
+	elseif attack == "puddles" then
+		local puddles = bossAttackCfg.Puddles
+		for k = 1, puddles.Count do
+			local spread = if k == 1 then 0 else puddles.Spread
+			local angle = math.random() * 2 * math.pi
+			local position = clampToArena(targetPos + Vector3.new(math.cos(angle), 0, math.sin(angle)) * spread * math.random(), 3)
+			Hazards.spawn("pool", position, puddles.Radius, {
+				telegraph = puddles.Telegraph,
+				duration = puddles.Duration,
+				dps = puddles.Dps * damageMult,
+			})
+		end
+	end
+end
+
+-- Boss sous EnrageAt de sa vie : plus rapide, attaques plus fréquentes
+local function checkEnrage(boss: Enemy)
+	if not boss.enraged and boss.health < boss.maxHealth * bossAttackCfg.EnrageAt then
+		boss.enraged = true
+		boss.speed *= bossAttackCfg.EnrageSpeed
+		local variant = enemyCfg.Variants[boss.variantIndex]
+		Run.announce((variant.Title or variant.Name) .. " enrage !", "boss")
+	end
+end
+
+Events.init({
+	spawnHunt = function(position: Vector3, healthMult: number, speed: number)
+		local enemy = spawnEnemy(variantIndexByName.gold, position, 0)
+		enemy.health *= healthMult
+		enemy.maxHealth = enemy.health
+		enemy.speed = speed
+		enemy.flee = true
+		return enemy
+	end,
+	despawn = despawnEnemy,
+	spawnPositionAround = spawnPositionAround,
+})
 
 -- Temps cumulés par étape (banc d'essai), remis à zéro chaque seconde
 local sectionTime = { grid = 0, move = 0, hits = 0, broadcast = 0 }
@@ -738,6 +1126,97 @@ end
 
 local collectors: { Pickups.Collector } = {}
 
+local TOXIC_AFFIX = 0
+for index, affix in eliteCfg.Affixes do
+	if affix.Id == "toxic" then
+		TOXIC_AFFIX = index
+	end
+end
+
+local playerTargets: { [Player]: Vector3 } = {} -- joueurs en vie -> position au sol (projectiles, zones)
+
+-- Comportement de déplacement d'un ennemi qui a une cible : renvoie le déplacement voulu
+-- (avant séparation). Gère aussi les tirs (Cracheur), l'amorçage (Kamikaze) et les attaques
+-- des boss.
+local function steer(enemy: Enemy, now: number, dt: number, targetPos: Vector3, toTarget: Vector3, distance: number): Vector3
+	local behavior = enemy.behavior
+
+	-- Chasse : le slime doré s'enfuit (en tournant, pour ne pas se coller au bord)
+	if enemy.flee then
+		local away = if distance > 0.01 then -toTarget / distance else Vector3.xAxis
+		local side = if enemy.id % 2 == 0 then 1 else -1
+		local tangent = Vector3.new(-away.Z, 0, away.X) * side
+		local edge = enemy.position.Magnitude / arenaRadius
+		local dir = (away + tangent * (0.35 + edge * 1.5)).Unit
+		enemy.facing = dir
+		return dir * enemy.speed * dt
+	end
+
+	-- Survivants (plus d'apparitions) : tout le monde fonce, même les Cracheurs
+	local rushing = Run.getPhase() == "clear"
+
+	if behavior == "ranged" then
+		local cfg = behaviorCfg.ranged
+		if distance <= cfg.Range + 4 and now >= enemy.nextShot then
+			enemy.nextShot = now + cfg.Cooldown * (0.85 + math.random() * 0.3)
+			local damage = cfg.ProjectileDamage * Run.damageMult() * (if enemy.affix > 0 then eliteCfg.DamageMult else 1)
+			Projectiles.spawn(enemy.position + enemy.facing * enemy.radius, enemy.facing * cfg.ProjectileSpeed, cfg.ProjectileRadius, damage, cfg.ProjectileLife)
+		end
+		if rushing then
+			return enemy.facing * math.min(enemy.speed * rushCfg.SpeedMult * dt, math.max(distance - enemy.reach * 0.8, 0))
+		end
+		if distance > cfg.Range then
+			return enemy.facing * math.min(enemy.speed * dt, distance - cfg.Range)
+		elseif distance < cfg.MinRange then
+			return -enemy.facing * enemy.speed * 0.8 * dt
+		end
+		-- À bonne distance : tourne lentement autour du joueur
+		local side = if enemy.id % 2 == 0 then 1 else -1
+		return Vector3.new(-enemy.facing.Z, 0, enemy.facing.X) * side * enemy.speed * 0.3 * dt
+	end
+
+	if behavior == "bomb" then
+		if enemy.fuseHazard then
+			return Vector3.zero -- gonfle sur place
+		end
+		local cfg = behaviorCfg.bomb
+		if distance <= cfg.TriggerRange then
+			local id = enemy.id
+			enemy.fuseHazard = Hazards.spawn("blast", enemy.position, cfg.Radius, {
+				telegraph = cfg.Fuse,
+				damage = cfg.Damage * Run.damageMult() * (if enemy.affix > 0 then eliteCfg.DamageMult else 1),
+				enemyDamage = cfg.EnemyDamage,
+				onExplode = function()
+					-- Le Kamikaze disparaît dans son explosion (s'il n'en est pas déjà mort)
+					if enemy.id == id and not enemy.dead then
+						enemy.fuseHazard = nil
+						damageEnemy(enemy, math.huge)
+					end
+				end,
+			})
+			return Vector3.zero
+		end
+	end
+
+	-- Boss : enragé sous la moitié de sa vie, une attaque toutes les quelques secondes
+	if enemy.isBoss then
+		checkEnrage(enemy)
+		if now >= enemy.nextBossAttack then
+			bossAttack(enemy, now, targetPos, distance)
+		end
+	end
+
+	local lunging = now < enemy.lungeUntil
+	local speed = if now < enemy.chargeUntil
+		then enemy.speed * chargeCfg.SpeedMult
+		elseif lunging then enemy.speed * 3
+		elseif rushing and not enemy.isBoss then enemy.speed * rushCfg.SpeedMult
+		else enemy.speed
+	-- Avance jusqu'au contact sans jamais traverser le joueur
+	local stopDistance = if lunging then enemy.radius * 1.2 else enemy.reach * 0.8
+	return enemy.facing * math.min(speed * dt, math.max(distance - stopDistance, 0))
+end
+
 local function simulate(dt: number, now: number)
 	local roots = getPlayerRoots()
 	local sepRadius = enemyCfg.SeparationRadius
@@ -748,6 +1227,18 @@ local function simulate(dt: number, now: number)
 		Run.advance(dt)
 	end
 	Progression.update(dt)
+
+	-- Apparitions différées (morceaux de Diviseur, renforts des boss)
+	if #pendingSpawns > 0 then
+		local queued = pendingSpawns
+		pendingSpawns = {}
+		for _, entry in queued do
+			local index = variantIndexByName[entry.name]
+			if index then
+				spawnEnemy(index, clampToArena(entry.position, 2))
+			end
+		end
+	end
 
 	-- Apparitions
 	local bench = workspace:GetAttribute(BENCH_ATTRIBUTE)
@@ -761,17 +1252,23 @@ local function simulate(dt: number, now: number)
 		end
 	else
 		updateDirector(roots)
-		local wave = currentWave()
-		spawnClock += dt
-		-- Intervalle plus court qu'un tick : plusieurs apparitions dans le même tick
-		while spawnClock >= wave.Interval do
-			spawnClock -= wave.Interval
-			if #roots > 0 and #enemies - #bosses < wave.MaxAlive then
-				local around = roots[math.random(#roots)].Position
-				spawnEnemy(
-					pickVariantIndex(wave.Weights),
-					spawnPositionAround(around, enemyCfg.SpawnMinDistance, enemyCfg.SpawnMaxDistance)
-				)
+		Events.update(dt, roots)
+		-- Apparitions seulement pendant la phase "fight" de la vague
+		if Run.getPhase() == "fight" then
+			local wave = currentWave()
+			local d = density()
+			local interval = wave.Interval / (d * Events.spawnMult())
+			local maxAlive = math.floor(wave.MaxAlive * d * Events.maxAliveMult())
+			local weights = Events.spawnWeights(wave.Weights)
+			spawnClock += dt
+			-- Intervalle plus court qu'un tick : plusieurs apparitions dans le même tick
+			while spawnClock >= interval do
+				spawnClock -= interval
+				if #roots > 0 and #enemies - #bosses < maxAlive and waveSpawned < waveQuota then
+					waveSpawned += 1
+					local around = roots[math.random(#roots)].Position
+					spawnEnemy(pickVariantIndex(weights), spawnPositionAround(around, enemyCfg.SpawnMinDistance, enemyCfg.SpawnMaxDistance))
+				end
 			end
 		end
 	end
@@ -787,19 +1284,34 @@ local function simulate(dt: number, now: number)
 
 	-- Positions des cibles lues une seule fois par tick (les appels à l'API Roblox coûtent cher)
 	table.clear(rootPositions)
+	table.clear(playerTargets)
 	for _, root in roots do
-		rootPositions[root] = flat(root.Position)
+		local position = flat(root.Position)
+		rootPositions[root] = position
+		local player = Players:GetPlayerFromCharacter(root.Parent)
+		if player then
+			playerTargets[player] = position
+		end
 	end
 
 	-- Déplacements et attaques
 	local tMove = os.clock()
 	sectionTime.grid += tMove - tGrid
-	local blastAt: Vector3? = nil -- résurrection pendant ce tick : souffle autour du joueur
 	for _, enemy in enemies do
 		if now >= enemy.nextRetarget or (enemy.target and not rootPositions[enemy.target]) then
 			-- Décalage aléatoire : les réévaluations se répartissent sur les ticks
 			enemy.nextRetarget = now + retargetInterval * (0.75 + math.random() * 0.5)
 			enemy.target = nearestRoot(enemy.position, roots)
+		end
+
+		-- Élites : régénération (pas pendant la chasse aux survivants), traînée toxique
+		if enemy.regen > 0 and enemy.health < enemy.maxHealth and Run.getPhase() ~= "clear" then
+			enemy.health = math.min(enemy.maxHealth, enemy.health + enemy.regen * dt)
+		end
+		if enemy.affix == TOXIC_AFFIX and now >= enemy.nextTrail then
+			local toxic = eliteCfg.Affixes[TOXIC_AFFIX]
+			enemy.nextTrail = now + toxic.TrailInterval
+			Hazards.spawn("pool", enemy.position, toxic.TrailRadius, { duration = toxic.TrailDuration, dps = toxic.TrailDps * Run.damageMult() })
 		end
 
 		local move = Vector3.zero
@@ -813,44 +1325,15 @@ local function simulate(dt: number, now: number)
 				enemy.facing = toTarget.Unit
 			end
 
-			-- Boss : charge quand le joueur est à portée
-			if enemy.isBoss and now >= enemy.nextCharge and distance <= chargeCfg.Range and distance > enemy.reach then
-				enemy.nextCharge = now + chargeCfg.Interval
-				enemy.chargeUntil = now + chargeCfg.Duration
-			end
+			move = steer(enemy, now, dt, targetPos, toTarget, distance)
 
-			local lunging = now < enemy.lungeUntil
-			local speed = if now < enemy.chargeUntil
-				then enemy.speed * chargeCfg.SpeedMult
-				elseif lunging then enemy.speed * 3
-				else enemy.speed
-			-- Avance jusqu'au contact sans jamais traverser le joueur
-			local stopDistance = if lunging then enemy.radius * 1.2 else enemy.reach * 0.8
-			move = enemy.facing * math.min(speed * dt, math.max(distance - stopDistance, 0))
-
-			if distance <= enemy.reach and now >= enemy.nextAttack then
+			if enemy.damage > 0 and not enemy.flee and distance <= enemy.reach and now >= enemy.nextAttack then
 				enemy.nextAttack = now + enemyCfg.AttackCooldown
 				enemy.lungeUntil = now + 0.2
 				local player = Players:GetPlayerFromCharacter(target.Parent)
-				if player then
-					-- Armure (au moins 1 dégât passe), puis Bouclier épineux du Chevalier
-					local amount = enemy.damage
-					local stats = Progression.getStats(player)
-					if stats and stats.Armor > 0 then
-						amount = math.max(1, amount - stats.Armor)
-					end
-					amount = KnightKit.onAttacked(player, enemy, amount)
-					local result = Progression.damage(player, amount)
-					if result then
-						table.insert(attacks, enemy.id)
-						table.insert(attacks, player.UserId)
-					end
-					if result == "died" then
-						Run.checkAllDead()
-					elseif result == "revived" then
-						blastAt = targetPos
-						Run.announce("Seconde chance !", "revive")
-					end
+				if player and hurtPlayer(player, enemy.damage, enemy, true) then
+					table.insert(attacks, enemy.id)
+					table.insert(attacks, player.UserId)
 				end
 			end
 		end
@@ -889,15 +1372,6 @@ local function simulate(dt: number, now: number)
 	local tHits = os.clock()
 	sectionTime.move += tHits - tMove
 
-	-- Résurrection : les slimes autour sont soufflés (pas les boss)
-	if blastAt then
-		for _, enemy in queryTargets(blastAt, Config.Player.ReviveBlastRadius) do
-			if not enemy.isBoss and (enemy.position - blastAt).Magnitude <= Config.Player.ReviveBlastRadius then
-				damageEnemy(enemy, math.huge)
-			end
-		end
-	end
-
 	updateFireballHits(now, workspace:GetServerTimeNow())
 	updateMeteors(now)
 	updatePhoenixes(now)
@@ -905,6 +1379,14 @@ local function simulate(dt: number, now: number)
 	local players = Players:GetPlayers()
 	KnightKit.update(dt, now, players)
 	RangerKit.update(dt, now, players)
+	Projectiles.update(dt, now, playerTargets)
+	Hazards.update(now, playerTargets)
+
+	-- Résurrection : les slimes autour sont soufflés (pas les boss)
+	for _, blastAt in pendingBlasts do
+		damageEnemiesInRadius(blastAt, Config.Player.ReviveBlastRadius, math.huge)
+	end
+	table.clear(pendingBlasts)
 	sectionTime.hits += os.clock() - tHits
 
 	-- Ramassage des objets au sol
@@ -956,7 +1438,8 @@ end
 local function broadcast()
 	local state = EnemyProtocol.encode(#enemies, function(i)
 		local e = enemies[i]
-		return e.id, e.position.X, e.position.Z, EnemyProtocol.yawFromDirection(e.facing), e.variantIndex
+		-- Variante sur 5 bits, pouvoir d'élite sur les 3 bits du haut (EnemyProtocol)
+		return e.id, e.position.X, e.position.Z, EnemyProtocol.yawFromDirection(e.facing), EnemyProtocol.packVariant(e.variantIndex, e.affix)
 	end)
 
 	-- Le numéro de tick sert d'horloge au client pour interpoler régulièrement
@@ -969,6 +1452,8 @@ local function broadcast()
 	table.clear(ignites)
 
 	Pickups.flush()
+	Projectiles.flush()
+	Hazards.flush()
 	Run.flush()
 	publishBoss()
 end
@@ -983,6 +1468,12 @@ Run.onReset(function()
 	end
 	table.clear(enemies)
 	table.clear(bosses)
+	table.clear(wardens)
+	table.clear(pendingSpawns)
+	table.clear(pendingBlasts)
+	Projectiles.reset()
+	Hazards.reset()
+	Events.reset()
 	table.clear(meteors)
 	table.clear(phoenixes)
 	table.clear(hitIds)
@@ -991,9 +1482,8 @@ Run.onReset(function()
 	KnightKit.reset()
 	RangerKit.reset()
 	spawnClock = 0
-	nextHordeAt = hordeCfg.FirstAt
-	nextBossIndex = 1
-	finalBossSpawned = false
+	hordeDone = false
+	waveQuota, waveSpawned, waveTotal = 0, 0, 0
 	Pickups.reset()
 end)
 

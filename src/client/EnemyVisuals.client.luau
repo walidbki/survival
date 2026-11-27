@@ -56,7 +56,10 @@ type Visual = {
 	part: BasePart,
 	mesh: SpecialMesh,
 	shadow: BasePart,
-	variant: number,
+	variant: number, -- index de variante
+	variantByte: number, -- octet reçu (variante + pouvoir d'élite, EnemyProtocol)
+	baseColor: Vector3, -- teinte normale (variante ou élite)
+	aura: BasePart?, -- cercle de protection du Gardien
 	baseScale: number, -- échelle du mesh pour la variante
 	halfHeight: number,
 	-- 3 derniers états reçus (a = plus ancien, c = plus récent), horodatés en ticks
@@ -130,6 +133,9 @@ local function createVisual(): Visual
 		mesh = mesh,
 		shadow = shadow,
 		variant = 0,
+		variantByte = 0,
+		baseColor = NORMAL_COLOR,
+		aura = nil,
 		baseScale = 1,
 		halfHeight = 0,
 		ta = 0, pa = zero, ya = 0,
@@ -149,25 +155,74 @@ end
 
 local seenVariants: { [number]: boolean } = {} -- premières apparitions, notées dans le journal
 
-local function setVariant(visual: Visual, variantIndex: number)
-	local variant = enemyCfg.Variants[variantIndex] or enemyCfg.Variants[1]
-	if not seenVariants[variantIndex] then
-		seenVariants[variantIndex] = true
-		Trace.mark("ennemis : première variante « " .. variant.Name .. " »")
+-- Cercle de protection du Gardien (Config.Enemy.Behaviors.shield) : disque translucide au sol
+local auraPool: { BasePart } = {}
+local AURA_RADIUS = enemyCfg.Behaviors.shield.Radius
+local AURA_COLOR = Color3.fromRGB(90, 170, 255)
+
+local function takeAura(): BasePart
+	local aura = table.remove(auraPool)
+	if aura then
+		return aura
 	end
-	local width = enemyCfg.Width * variant.Scale
+	local part = Instance.new("Part")
+	part.Name = "WardenAura"
+	part.Shape = Enum.PartType.Cylinder
+	part.Material = Enum.Material.Neon
+	part.Color = AURA_COLOR
+	part.Transparency = 0.82
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = false
+	part.Size = Vector3.new(0.2, AURA_RADIUS * 2, AURA_RADIUS * 2)
+	return part
+end
+
+local function dropAura(visual: Visual)
+	local aura = visual.aura
+	if aura then
+		visual.aura = nil
+		aura.Parent = nil
+		table.insert(auraPool, aura)
+	end
+end
+
+local function setVariant(visual: Visual, variantByte: number)
+	local variantIndex, affix = EnemyProtocol.unpackVariant(variantByte)
+	local variant = enemyCfg.Variants[variantIndex] or enemyCfg.Variants[1]
+	local affixCfg = Config.Elites.Affixes[affix]
+	if not seenVariants[variantByte] then
+		seenVariants[variantByte] = true
+		Trace.mark("ennemis : première variante « " .. variant.Name .. (if affixCfg then " " .. affixCfg.Id else "") .. " »")
+	end
+	local width = enemyCfg.Width * variant.Scale * (if affixCfg then Config.Elites.ScaleMult else 1)
 	visual.variant = variantIndex
+	visual.variantByte = variantByte
 	visual.baseScale = width / meshCfg.MeshSize.X
 	visual.halfHeight = meshCfg.MeshSize.Y * visual.baseScale / 2
 	visual.part.Size = meshCfg.MeshSize * visual.baseScale
 	visual.mesh.TextureId = enemyCfg.Textures[variant.Texture or variant.Name] or enemyCfg.Textures.green
+	-- Teinte : pouvoir d'élite, sinon celle de la variante (en attendant sa propre texture)
+	visual.baseColor = if affixCfg then affixCfg.Tint elseif variant.Tint then variant.Tint else NORMAL_COLOR
+	visual.mesh.VertexColor = visual.baseColor
+	visual.colorState = 0
 	local shadowSize = width * shadowCfg.Size
 	visual.shadow.Size = Vector3.new(shadowSize, 0.05, shadowSize)
+	if variant.Behavior == "shield" then
+		if not visual.aura then
+			visual.aura = takeAura()
+		end
+		;(visual.aura :: BasePart).Parent = folder
+	else
+		dropAura(visual)
+	end
 end
 
-local function acquire(id: number, t: number, pos: Vector3, yaw: number, variantIndex: number): Visual
+local function acquire(id: number, t: number, pos: Vector3, yaw: number, variantByte: number): Visual
 	local visual = table.remove(pool) or createVisual()
-	setVariant(visual, variantIndex)
+	setVariant(visual, variantByte)
 	visual.ta, visual.pa, visual.ya = t, pos, yaw
 	visual.tb, visual.pb, visual.yb = t, pos, yaw
 	visual.tc, visual.pc, visual.yc = t, pos, yaw
@@ -177,7 +232,7 @@ local function acquire(id: number, t: number, pos: Vector3, yaw: number, variant
 	visual.burnUntil = 0
 	visual.colorState = 0
 	visual.squashing = false
-	visual.mesh.VertexColor = NORMAL_COLOR
+	visual.mesh.VertexColor = visual.baseColor
 	visual.mesh.Scale = Vector3.one * visual.baseScale
 	visual.part.CFrame = CFrame.new(pos + Vector3.new(0, visual.halfHeight, 0))
 	visual.shadow.CFrame = CFrame.new(pos.X, SHADOW_Y, pos.Z)
@@ -284,6 +339,7 @@ end
 
 local function recycle(visual: Visual)
 	detachBurn(visual)
+	dropAura(visual)
 	visual.part.Parent = nil
 	visual.shadow.Parent = nil
 	table.insert(pool, visual)
@@ -302,6 +358,7 @@ local function startDeath(id: number)
 	local visual = visuals[id]
 	if visual then
 		visuals[id] = nil
+		dropAura(visual)
 		visual.dieStart = os.clock()
 		table.insert(dying, visual)
 	end
@@ -362,13 +419,13 @@ Trace.connect(stateRemote.OnClientEvent, "Ennemis stateRemote",
 			startDeath(id)
 		end
 
-		EnemyProtocol.decode(state, function(id, x, z, yaw, variantIndex)
+		EnemyProtocol.decode(state, function(id, x, z, yaw, variantByte)
 			local pos = Vector3.new(x, 0, z)
 			local visual = visuals[id]
 			if not visual then
-				visual = acquire(id, t, pos, yaw, variantIndex)
-			elseif visual.variant ~= variantIndex then
-				setVariant(visual, variantIndex)
+				visual = acquire(id, t, pos, yaw, variantByte)
+			elseif visual.variantByte ~= variantByte then
+				setVariant(visual, variantByte)
 			end
 			-- Décale l'historique : a <- b <- c <- nouvel état
 			visual.ta, visual.pa, visual.ya = visual.tb, visual.pb, visual.yb
@@ -518,7 +575,7 @@ local function render(dt: number)
 		local colorState = if now < visual.flashUntil then 1 elseif burning then 2 else 0
 		if colorState ~= visual.colorState then
 			visual.colorState = colorState
-			visual.mesh.VertexColor = if colorState == 1 then FLASH_COLOR elseif colorState == 2 then BURN_COLOR else NORMAL_COLOR
+			visual.mesh.VertexColor = if colorState == 1 then FLASH_COLOR elseif colorState == 2 then BURN_COLOR else visual.baseColor
 		end
 
 		local y = visual.halfHeight * stretch + hop * hopHeight
@@ -531,6 +588,12 @@ local function render(dt: number)
 		if burnFx then
 			table.insert(parts, burnFx.part)
 			table.insert(cframes, CFrame.new(pos.X, y, pos.Z))
+		end
+		local aura = visual.aura
+		if aura then
+			-- Cylindre couché : son axe (X) vertical
+			table.insert(parts, aura)
+			table.insert(cframes, CFrame.new(pos.X, 0.12, pos.Z) * CFrame.Angles(0, 0, math.pi / 2))
 		end
 	end
 

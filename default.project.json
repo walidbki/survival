@@ -53,6 +53,18 @@
         },
         "KitFx": {
           "$className": "RemoteEvent"
+        },
+        "CardAction": {
+          "$className": "RemoteEvent"
+        },
+        "WaveReady": {
+          "$className": "RemoteEvent"
+        },
+        "ProjectileEvents": {
+          "$className": "RemoteEvent"
+        },
+        "HazardEvents": {
+          "$className": "RemoteEvent"
         }
       }
     },

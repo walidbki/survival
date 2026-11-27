@@ -58,9 +58,21 @@ Config.Assets = {
 				minefield = 4, predator = 5, rage = 6, momentum = 7,
 			},
 		},
+		-- Méta-progression, événements, malédictions (assets/vfx/ui/meta_icons.png, 4x4 de 256 px).
+		-- Vide tant que l'image n'est pas envoyée : pastilles de couleur. Clé : Icon = "meta:reroll".
+		meta = {
+			Image = "rbxassetid://81194057229461", -- assets/vfx/ui/meta_icons.png
+			Cells = {
+				reroll = 0, banish = 1, skip = 2, curse = 3,
+				danger = 4, daily = 5, quest = 6, challenge = 7,
+				mastery = 8, bestiary = 9, endless = 10, shrine = 11,
+				hunt = 12, night = 13, goldRush = 14, swarm = 15,
+			},
+		},
 	},
 	CardBonus = "rbxassetid://86849126317881", -- cadre argent (640x960)
 	CardSpell = "rbxassetid://79401322043320", -- cadre or
+	CardCurse = "rbxassetid://100474548685553", -- cadre des malédictions (assets/vfx/ui/card_curse.png) ; vide = cadre or teinté
 	SpellButton = "rbxassetid://112109002688177", -- anneau du bouton de sort
 	XpFrame = "rbxassetid://125391563207513", -- cadre de la barre d'XP (1200x98, tools/prepare_xp_bar.py)
 	XpFill = "rbxassetid://110993358281269", -- énergie de la jauge (répétable)
@@ -125,6 +137,12 @@ Config.Characters = {
 		Ready = true,
 		Stats = { FireballCount = 0, MaxHealth = 160, MoveSpeed = 14, Armor = 2 },
 		StatsMult = { PickupRadius = 0.75 },
+		-- Modèle 3D à la place de l'avatar (CharacterRigs.server.luau). Source :
+		-- assets/vfx/characters/knight (tools/blender/build_knight.py puis export_character.py).
+		-- Envoyé depuis assets/vfx/Knight.glb (palette : images 81743784916555 couleur,
+		-- 130132113785518 métal, 88365083299462 rugosité, créées par l'import).
+		-- AssetId = 0 : le joueur garde son avatar.
+		Model = { AssetId = 121866864780859, Rig = "KnightRig", GlowColor = Color3.fromRGB(255, 90, 30) },
 	},
 	{
 		Id = "ranger",
@@ -178,6 +196,12 @@ Config.PlayerStats = {
 	PickupRadius = 11, -- distance à laquelle les gemmes et pièces sont attirées (studs)
 	CoinMultiplier = 1,
 	Revives = 0, -- résurrections restantes dans la partie (bonus de boutique)
+	DamageTakenMult = 1, -- multiplie les dégâts reçus (malédiction Canon de verre)
+	LootMult = 1, -- multiplie les chances d'objets au sol (carte Chance)
+	-- Actions sur les cartes de niveau, par partie (boutique : Relance, Passe, Bannissement)
+	Rerolls = 1, -- retire 3 nouvelles cartes
+	Skips = 1, -- passe le choix (soigne Config.CardActions.SkipHeal des PV max)
+	Banishes = 0, -- retire une carte du tirage pour toute la partie
 	-- Évolutions
 	FireballBurn = 0, -- 1 = les boules enflamment les ennemis (Couronne solaire)
 	MeteorExtra = 0, -- météorites en plus autour du point visé (Pluie de météores)
@@ -298,7 +322,7 @@ Config.Progression = {
 	ChoiceCount = 3, -- cartes proposées à chaque niveau
 	PauseWhileChoosing = true, -- les slimes s'arrêtent pendant le choix
 	-- XP de la gemme laissée par un slime tué, par variante
-	XpPerKill = { green = 1, red = 1, blue = 2, black = 4, gold = 3, boss = 30, king = 0 },
+	XpPerKill = { green = 1, red = 1, blue = 2, black = 4, gold = 3, boss = 30, king = 0, spitter = 2, splitter = 1, splitling = 1, bomber = 1, warden = 5 },
 	-- Coffre (laissé par les boss) : nombre de bonus donnés, avec leur probabilité relative
 	ChestRewards = { { Count = 1, Weight = 60 }, { Count = 3, Weight = 40 } },
 }
@@ -327,6 +351,21 @@ Config.Upgrades = {
 	{ Id = "magnet", Icon = "ui:magnet", Title = "Aimant", Description = "Ramasse les gemmes 30 % plus loin", Stat = "PickupRadius", Mult = 1.3, Max = 3, Color = Color3.fromRGB(90, 160, 255) },
 	{ Id = "vitality", Icon = "ui:vitality", Title = "Vitalité", Description = "+20 PV max (et soigne de 20)", Stat = "MaxHealth", Add = 20, Max = 5, Color = Color3.fromRGB(240, 70, 90) },
 	{ Id = "regen", Icon = "ui:regen", Title = "Régénération", Description = "+0,4 PV rendu chaque seconde", Stat = "Regen", Add = 0.4, Max = 4, Color = Color3.fromRGB(110, 220, 110) },
+
+	-- Cartes débloquées par un défi (Unlock = Id de Config.Challenges) : absentes du tirage avant
+	{ Id = "might", Unlock = "kills2000", Icon = "damage", Title = "Puissance", Description = "+12 % de tous les dégâts", Stat = "DamageMult", Mult = 1.12, Max = 5, Color = Color3.fromRGB(235, 80, 60) },
+	{ Id = "haste", Unlock = "elites25", Icon = "meteorCooldown", Title = "Célérité", Description = "Tous les sorts reviennent 8 % plus vite", Stat = "MeteorCooldown", Mult = 0.92, Max = 4, Effects = { { Stat = "PhoenixCooldown", Mult = 0.92 }, { Stat = "ChargeCooldown", Mult = 0.92 }, { Stat = "ShieldCooldown", Mult = 0.92 }, { Stat = "MarkCooldown", Mult = 0.92 }, { Stat = "CleaveCooldown", Mult = 0.95 }, { Stat = "ArrowCooldown", Mult = 0.95 } }, Color = Color3.fromRGB(120, 170, 255) },
+	{ Id = "luck", Unlock = "shrine", Icon = "ui:gift", Title = "Chance", Description = "+35 % de chances de soins, aimants et pièces", Stat = "LootMult", Mult = 1.35, Max = 3, Color = Color3.fromRGB(90, 220, 120) },
+	{ Id = "toughSkin", Unlock = "win1", Icon = "knight:armor", Title = "Peau dure", Description = "Chaque coup reçu fait 1 dégât de moins", Stat = "Armor", Add = 1, Max = 3, Color = Color3.fromRGB(180, 190, 210) },
+
+	-- Malédictions (Kind = "curse") : un gros bonus contre un gros défaut. Proposées de temps en
+	-- temps à la place d'une carte (Config.Curses). RunMod : modifie la partie (RunMods.luau),
+	-- donc tous les joueurs du serveur.
+	{ Id = "curseBlood", Kind = "curse", Icon = "meta:curse", Title = "Pacte de sang", Description = "+40 % de dégâts, mais −25 % de PV max", Stat = "DamageMult", Mult = 1.4, Max = 1, Effects = { { Stat = "MaxHealth", Mult = 0.75 } }, Color = Color3.fromRGB(200, 30, 60) },
+	{ Id = "curseGreed", Kind = "curse", Icon = "meta:curse", Title = "Avarice", Description = "+100 % de pièces, mais les ennemis ont +25 % de PV", Stat = "CoinMultiplier", Add = 1, Max = 1, RunMod = { EnemyHealth = 1.25 }, Color = Color3.fromRGB(230, 170, 30) },
+	{ Id = "curseBait", Kind = "curse", Icon = "meta:curse", Title = "Appât", Description = "+60 % d'XP, mais les ennemis sont 30 % plus nombreux", Stat = "XpMultiplier", Add = 0.6, Max = 1, RunMod = { Density = 1.3 }, Color = Color3.fromRGB(150, 60, 200) },
+	{ Id = "curseGlass", Kind = "curse", Icon = "meta:curse", Title = "Canon de verre", Description = "+60 % de dégâts, mais les coups reçus font +50 %", Stat = "DamageMult", Mult = 1.6, Max = 1, Effects = { { Stat = "DamageTakenMult", Mult = 1.5 } }, Color = Color3.fromRGB(120, 200, 255) },
+	{ Id = "curseHaste", Kind = "curse", Icon = "meta:curse", Title = "Course folle", Description = "+25 % de vitesse et +30 % d'XP, mais ennemis +15 % de vitesse", Stat = "MoveSpeed", Mult = 1.25, Max = 1, Effects = { { Stat = "XpMultiplier", Add = 0.3 } }, RunMod = { EnemySpeed = 1.15 }, Color = Color3.fromRGB(255, 120, 40) },
 
 	-- Évolutions (Kind = "evolution") : proposées quand tous les bonus de RequiresMax sont au
 	-- maximum, toujours en première carte. Effects : changements de stats en plus de Stat.
@@ -372,29 +411,45 @@ Config.Upgrades = {
 	{ Id = "predator", Character = "ranger", Icon = "evolution:predator", Kind = "evolution", RequiresMax = { "markBonus", "markCooldown" }, Title = "Prédateur", Description = "Évolution : élites et boss marqués d'office ; tuer une cible marquée recharge la Marque", Stat = "Predator", Add = 1, Max = 1, Color = Color3.fromRGB(255, 200, 60) },
 }
 
--- Déroulement d'une partie : chrono, vagues, hordes, boss. Les temps sont en secondes de jeu
--- (le chrono s'arrête pendant le choix des cartes et l'ouverture des coffres).
+-- Déroulement d'une partie : vagues, hordes, boss. Les temps sont en secondes de jeu
+-- (arrêtées pendant le choix des cartes et l'ouverture des coffres).
 Config.Run = {
-	Duration = 15 * 60, -- à ce moment arrive le boss final ; le tuer = victoire
-	HealthGrowthPerMinute = 0.15, -- PV des slimes × (1 + 0.15 × minutes)
-	DamageGrowthPerMinute = 0.06, -- dégâts des slimes × (1 + 0.06 × minutes)
-	-- Vagues : la dernière dont Time est passé s'applique. MaxAlive = slimes en vie max,
-	-- Interval = secondes entre deux apparitions, Weights = probabilité relative des variantes.
+	-- Une partie = WaveCount vagues, sans chrono : chaque vague = Count slimes à faire
+	-- apparaître (× densité), le joueur avance à son rythme. Quand ils sont tous apparus, les
+	-- survivants foncent sur le joueur ; tous tués → BreakDuration s de pause (gemmes
+	-- ramassées, bouton « Prêt »). Les cartes de niveau s'ouvrent dès le passage de niveau.
+	-- (Le temps de partie reste compté en interne : gemmes, événements… mais n'est plus affiché.)
+	WaveCount = 10,
+	BreakDuration = 15,
+	-- Survivants après les apparitions : plus rapides, et flèches au bord de l'écran sous ArrowsBelow
+	Rush = { SpeedMult = 1.35, ArrowsBelow = 10 },
+	-- PV des slimes × (1 + HealthGrowthPerWave × v + HealthGrowthSquared × v²), v = vague − 1 :
+	-- ×1,9 en vague 5, ×3,8 en vague 10
+	HealthGrowthPerWave = 0.16,
+	HealthGrowthSquared = 0.017,
+	DamageGrowthPerWave = 0.08, -- dégâts des slimes × (1 + 0.08 × (vague − 1))
+	-- Vagues : Name = titre annoncé ; Count = slimes de la vague (sans compter hordes,
+	-- petits des splitters, événements) ; MaxAlive = slimes en vie max, Interval = secondes
+	-- entre deux apparitions, Weights = probabilité relative des variantes (MaxAlive et Interval sont
+	-- ajustés par la densité : difficulté, malédictions…). Horde = true : un cercle de slimes
+	-- se referme sur le joueur quand HordeAt (fraction) des slimes de la vague sont apparus. Event = Id de Config.Events ou "random".
+	-- Boss = variante de boss qui arrive au début de la vague (king = boss final : le tuer = victoire).
 	Waves = {
-		{ Time = 0, MaxAlive = 20, Interval = 0.9, Weights = { green = 100 } },
-		{ Time = 40, MaxAlive = 40, Interval = 0.55, Weights = { green = 80, red = 18, gold = 2 } },
-		{ Time = 120, MaxAlive = 70, Interval = 0.35, Weights = { green = 60, red = 22, blue = 16, gold = 2 } },
-		{ Time = 240, MaxAlive = 110, Interval = 0.22, Weights = { green = 48, red = 22, blue = 20, black = 8, gold = 2 } },
-		{ Time = 420, MaxAlive = 160, Interval = 0.15, Weights = { green = 34, red = 26, blue = 25, black = 13, gold = 2 } },
-		{ Time = 600, MaxAlive = 220, Interval = 0.11, Weights = { green = 20, red = 30, blue = 30, black = 18, gold = 2 } },
-		{ Time = 780, MaxAlive = 300, Interval = 0.08, Weights = { red = 32, blue = 34, black = 32, gold = 2 } },
+		{ Name = "Premiers pas", Count = 60, MaxAlive = 30, Interval = 0.6, Weights = { green = 100 } },
+		{ Name = "La marée rouge", Count = 90, MaxAlive = 45, Interval = 0.45, Horde = true, Weights = { green = 70, red = 22, splitter = 6, gold = 2 } },
+		{ Name = "Rencontre", Count = 120, MaxAlive = 60, Interval = 0.38, Event = "random", Weights = { green = 55, red = 20, blue = 12, splitter = 6, spitter = 5, gold = 2 } },
+		{ Name = "Pluie d'acide", Count = 150, MaxAlive = 80, Interval = 0.3, Horde = true, Weights = { green = 40, red = 20, blue = 16, spitter = 14, splitter = 8, gold = 2 } },
+		{ Name = "Le colosse", Count = 130, MaxAlive = 70, Interval = 0.4, Boss = "boss", Weights = { green = 30, red = 26, blue = 20, black = 6, spitter = 10, splitter = 6, gold = 2 } },
+		{ Name = "Ça explose !", Count = 200, MaxAlive = 115, Interval = 0.21, Horde = true, Event = "random", Weights = { green = 26, red = 22, blue = 18, black = 8, spitter = 9, bomber = 10, splitter = 5, gold = 2 } },
+		{ Name = "Les gardiens", Count = 230, MaxAlive = 140, Interval = 0.18, Event = "random", Weights = { green = 18, red = 24, blue = 20, black = 12, spitter = 9, bomber = 8, splitter = 5, warden = 4, gold = 2 } },
+		{ Name = "Sous pression", Count = 270, MaxAlive = 170, Interval = 0.15, Horde = true, Event = "random", Weights = { green = 10, red = 26, blue = 24, black = 15, spitter = 10, bomber = 8, splitter = 5, warden = 4, gold = 2 } },
+		{ Name = "Le déluge", Count = 320, MaxAlive = 220, Interval = 0.11, Horde = true, Event = "random", Weights = { red = 28, blue = 28, black = 22, spitter = 10, bomber = 9, splitter = 5, warden = 5, gold = 2 } },
+		{ Name = "Le Roi des slimes", Count = 240, MaxAlive = 150, Interval = 0.16, Boss = "king", Weights = { red = 28, blue = 28, black = 24, spitter = 10, bomber = 9, splitter = 5, warden = 4, gold = 2 } },
 	},
-	-- Hordes : un cercle de slimes se referme sur le joueur
-	Horde = { FirstAt = 100, Interval = 80, Count = 24, CountPerMinute = 4, Radius = 42 },
-	-- Boss : un à chaque temps de BossTimes, le boss final (king) à Duration
-	BossTimes = { 180, 360, 540, 720 },
+	-- Horde : cercle de slimes autour du joueur, à mi-vague (HordeAt = part des slimes apparus)
+	Horde = { HordeAt = 0.5, Count = 24, CountPerWave = 5, Radius = 42 },
 	-- Pièces gagnées en fin de partie, en plus de celles ramassées
-	CoinsPerMinute = 10,
+	CoinsPerWave = 15, -- par vague terminée
 	KillsPerCoin = 25,
 	VictoryBonus = 250,
 }
@@ -435,6 +490,10 @@ Config.Shop = {
 	{ Id = "greed", Icon = "ui:coins", Title = "Avidité", Description = "+20 % de pièces", Stat = "CoinMultiplier", Add = 0.2, Max = 5, Cost = 120 },
 	{ Id = "extraBall", Character = "mage", Icon = "fireball", Title = "Boule bonus", Description = "Commence avec une boule de feu en plus", Stat = "FireballCount", Add = 1, Max = 1, Cost = 1000 },
 	{ Id = "revival", Icon = "ui:revival", Title = "Seconde chance", Description = "Ressuscite une fois par partie", Stat = "Revives", Add = 1, Max = 1, Cost = 1500 },
+	{ Id = "reroll", Icon = "meta:reroll", Title = "Relance", Description = "+1 relance des cartes par partie", Stat = "Rerolls", Add = 1, Max = 3, Cost = 150 },
+	{ Id = "skip", Icon = "meta:skip", Title = "Passe", Description = "+1 passe par partie (soigne en passant)", Stat = "Skips", Add = 1, Max = 2, Cost = 100 },
+	-- Unlock : bonus visible mais verrouillé tant que ce défi (Config.Challenges) n'est pas réussi
+	{ Id = "banish", Unlock = "level30", Icon = "meta:banish", Title = "Bannissement", Description = "+1 bannissement par partie : la carte ne revient plus", Stat = "Banishes", Add = 1, Max = 3, Cost = 250 },
 }
 Config.ShopCostGrowth = 1.6
 
@@ -477,23 +536,85 @@ Config.Enemy = {
 		blue = "rbxassetid://120538592963370",
 		black = "rbxassetid://127158819578409",
 		gold = "rbxassetid://78990958147187",
+		purple = "rbxassetid://136064632444896",
+		teal = "rbxassetid://82796538255591",
+		orange = "rbxassetid://133685858302795",
+		ice = "rbxassetid://98975796080703",
 	},
 
 	-- Variantes (guide §1.3) : même mesh, texture et stats différentes.
 	-- Damage = dégâts d'une attaque. Color = couleur des effets (gouttes, flaque).
 	-- Boss = true : géant (barre de vie, charge, coffre) ; Texture = texture d'une autre variante.
 	-- (La probabilité d'apparition de chaque variante est dans Config.Run.Waves.)
+	-- Title / Description : fiche du bestiaire. Tint : teinte (VertexColor) posée sur la texture,
+	-- en attendant une texture propre (assets/enemies/slime). Behavior : voir Behaviors ci-dessous.
+	-- Au plus 31 variantes (5 bits dans EnemyProtocol).
 	Variants = {
-		{ Name = "green", Health = 100, Speed = 10, Scale = 1, Damage = 5, Color = Color3.fromRGB(120, 200, 40) }, -- standard
-		{ Name = "red", Health = 60, Speed = 15, Scale = 0.9, Damage = 4, Color = Color3.fromRGB(225, 60, 35) }, -- rapide
-		{ Name = "blue", Health = 250, Speed = 8, Scale = 1.1, Damage = 8, Color = Color3.fromRGB(60, 135, 235) }, -- résistant
-		{ Name = "black", Health = 400, Speed = 11, Scale = 1.35, Damage = 12, Color = Color3.fromRGB(110, 55, 160) }, -- élite
-		{ Name = "gold", Health = 150, Speed = 12, Scale = 1, Damage = 5, Color = Color3.fromRGB(245, 195, 60) }, -- rare (pièces)
-		{ Name = "boss", Title = "Slime colossal", Boss = true, Texture = "black", Health = 6000, Speed = 7, Scale = 4, Damage = 25, Color = Color3.fromRGB(110, 55, 160) },
-		{ Name = "king", Title = "Roi des slimes", Boss = true, Texture = "gold", Health = 25000, Speed = 8, Scale = 5.5, Damage = 40, Color = Color3.fromRGB(245, 195, 60) },
+		{ Name = "green", Title = "Slime", Description = "Le plus commun. Lent, mais il arrive en nombre.", Health = 100, Speed = 10, Scale = 1, Damage = 5, Color = Color3.fromRGB(120, 200, 40) }, -- standard
+		{ Name = "red", Title = "Slime vif", Description = "Fragile et très rapide : il rattrape ceux qui fuient.", Health = 60, Speed = 15, Scale = 0.9, Damage = 4, Color = Color3.fromRGB(225, 60, 35) }, -- rapide
+		{ Name = "blue", Title = "Slime robuste", Description = "Encaisse beaucoup. Il ralentit la horde derrière lui.", Health = 250, Speed = 8, Scale = 1.1, Damage = 8, Color = Color3.fromRGB(60, 135, 235) }, -- résistant
+		{ Name = "black", Title = "Slime noir", Description = "Gros, solide et dangereux au contact.", Health = 400, Speed = 11, Scale = 1.35, Damage = 12, Color = Color3.fromRGB(110, 55, 160) }, -- costaud
+		{ Name = "gold", Title = "Slime doré", Description = "Rare. Il lâche une poignée de pièces.", Health = 150, Speed = 12, Scale = 1, Damage = 5, Color = Color3.fromRGB(245, 195, 60) }, -- rare (pièces)
+		{ Name = "boss", Title = "Slime colossal", Description = "Boss. Charge, frappe le sol et appelle des renforts.", Boss = true, Texture = "black", Health = 6000, Speed = 7, Scale = 4, Damage = 25, Color = Color3.fromRGB(110, 55, 160) },
+		{ Name = "king", Title = "Roi des slimes", Description = "Boss final. Toutes les attaques du colosse, des salves et des flaques toxiques.", Boss = true, Texture = "gold", Health = 25000, Speed = 8, Scale = 5.5, Damage = 40, Color = Color3.fromRGB(245, 195, 60) },
+		{ Name = "spitter", Title = "Cracheur", Description = "Reste à distance et crache des boules d'acide. Va le chercher.", Behavior = "ranged", Texture = "purple", Health = 90, Speed = 9, Scale = 0.95, Damage = 4, Color = Color3.fromRGB(170, 90, 230) },
+		{ Name = "splitter", Title = "Diviseur", Description = "À sa mort, il se coupe en trois petits slimes rapides.", Behavior = "split", SplitInto = "splitling", SplitCount = 3, Texture = "teal", Health = 220, Speed = 9, Scale = 1.25, Damage = 7, Color = Color3.fromRGB(70, 210, 170) },
+		{ Name = "splitling", Title = "Éclat", Description = "Petit morceau de Diviseur, rapide et fragile.", Texture = "teal", Health = 45, Speed = 14, Scale = 0.6, Damage = 3, Color = Color3.fromRGB(70, 210, 170) },
+		{ Name = "bomber", Title = "Kamikaze", Description = "Fonce sur toi, gonfle puis explose. Éloigne-toi du cercle rouge !", Behavior = "bomb", Texture = "orange", Health = 70, Speed = 13, Scale = 0.95, Damage = 0, Color = Color3.fromRGB(255, 140, 30) },
+		{ Name = "warden", Title = "Gardien", Description = "Protège les slimes autour de lui (−50 % de dégâts). Tue-le en premier.", Behavior = "shield", Texture = "ice", Health = 500, Speed = 8, Scale = 1.4, Damage = 10, Color = Color3.fromRGB(90, 170, 255) },
 	},
-	-- Charge des boss : foncent vers le joueur quand il est à portée
-	BossCharge = { Interval = 6, Duration = 0.9, SpeedMult = 3.5, Range = 45 },
+	-- Comportements particuliers (champ Behavior des variantes)
+	Behaviors = {
+		-- Cracheur : se tient entre MinRange et Range du joueur et tire un projectile lent
+		ranged = { Range = 28, MinRange = 17, Cooldown = 2.8, ProjectileSpeed = 28, ProjectileRadius = 1.6, ProjectileDamage = 8, ProjectileLife = 3.2 },
+		-- Kamikaze : s'arrête à TriggerRange, gonfle pendant Fuse s (cercle rouge au sol), explose.
+		-- L'explosion blesse aussi les slimes (EnemyDamage).
+		bomb = { TriggerRange = 6, Fuse = 1.1, Radius = 8, Damage = 26, EnemyDamage = 400 },
+		-- Gardien : les slimes à moins de Radius subissent Reduction × les dégâts (pas les autres gardiens)
+		shield = { Radius = 12, Reduction = 0.5 },
+	},
+	-- Charge des boss : foncent vers le joueur quand il est à portée (une des attaques ci-dessous)
+	BossCharge = { Duration = 0.9, SpeedMult = 3.5, Range = 45 },
+	-- Attaques des boss : une toutes les Interval s, tirée parmi Patterns[nom du boss].
+	-- Sous EnrageAt de leur vie, ils enragent : plus rapides, attaques plus fréquentes.
+	BossAttacks = {
+		Interval = 5,
+		EnragedInterval = 3.2,
+		EnrageAt = 0.5,
+		EnrageSpeed = 1.25,
+		Slam = { Radius = 16, Telegraph = 1.1, Damage = 28 }, -- cercle rouge autour du boss, puis onde
+		Ring = { Count = 14, Speed = 24, Damage = 12, Radius = 2, Life = 4 }, -- salve en cercle
+		Summon = { Count = 6, Radius = 9, Variant = "red" }, -- renforts autour du boss
+		Puddles = { Count = 5, Radius = 5, Telegraph = 0.8, Duration = 6, Dps = 14, Spread = 22 }, -- flaques sous le joueur
+		Patterns = {
+			boss = { "charge", "slam", "summon" },
+			king = { "charge", "slam", "ring", "summon", "puddles" },
+		},
+	},
+}
+
+-- Élites : un slime ordinaire sur N devient une élite (plus grosse, ×HealthMult PV, un pouvoir,
+-- meilleur butin). Chance = BaseChance + ChancePerWave × (vague − 1) (plafond MaxChance), × la
+-- difficulté. Pas avant la vague MinWave. Les pouvoirs (Affixes) sont tirés au hasard ; leur index est
+-- envoyé au client (EnemyProtocol) pour la teinte.
+Config.Elites = {
+	MinWave = 2,
+	BaseChance = 0.006,
+	ChancePerWave = 0.004,
+	MaxChance = 0.06,
+	HealthMult = 4,
+	ScaleMult = 1.3,
+	DamageMult = 1.5,
+	XpMult = 5,
+	Coins = 2,
+	ChestChance = 0.08, -- coffre laissé à la mort
+	Excluded = { gold = true, splitling = true },
+	Affixes = {
+		{ Id = "swift", Title = "Rapide", SpeedMult = 1.6, Tint = Vector3.new(0.75, 1.45, 1.7) },
+		{ Id = "regen", Title = "Régénérant", RegenPerSecond = 0.05, Tint = Vector3.new(0.8, 1.7, 0.8) },
+		{ Id = "toxic", Title = "Toxique", TrailInterval = 0.7, TrailRadius = 3.5, TrailDuration = 4, TrailDps = 9, Tint = Vector3.new(1.3, 1.6, 0.45) },
+		{ Id = "armored", Title = "Blindé", DamageTaken = 0.5, SpeedMult = 0.85, Tint = Vector3.new(1.6, 1.6, 1.7) },
+	},
 }
 
 -- Niveaux de détail de l'affichage des ennemis (côté client, guide §3.2 et §5.2)
@@ -512,6 +633,144 @@ Config.EnemyVfx = {
 	DropletsMax = 14, -- avec peu d'ennemis
 	DropletsMin = 4, -- avec beaucoup d'ennemis
 	DenseEnemyCount = 150, -- nombre d'ennemis à partir duquel on est au minimum
+}
+
+---------------------------------------------------------------------------
+-- Rejouabilité : danger, malédictions, événements, défis, quêtes, maîtrise, défi du jour
+---------------------------------------------------------------------------
+
+-- Niveaux de danger. Gagner au niveau N débloque le niveau N+1. Le niveau N cumule les
+-- modificateurs des niveaux 1 à N (les multiplicateurs se multiplient).
+-- Modificateurs possibles (RunMods.luau) : EnemyHealth, EnemyDamage, EnemySpeed, EliteChance,
+-- BossHealth, BossTempo (× intervalle des attaques), Healing, Density, CardsLess, CoinMult,
+-- PlayerHealth, PlayerXp.
+Config.Difficulty = {
+	Levels = {
+		{ Title = "Normal", Description = "La partie de base" },
+		{ Title = "Difficile", Description = "Ennemis +30 % de PV", EnemyHealth = 1.3 },
+		{ Title = "Élites", Description = "Élites 2× plus fréquentes", EliteChance = 2 },
+		{ Title = "Agressif", Description = "Ennemis +12 % de vitesse", EnemySpeed = 1.12 },
+		{ Title = "Boss enragés", Description = "Boss +50 % de PV, attaques plus rapides", BossHealth = 1.5, BossTempo = 0.8 },
+		{ Title = "Disette", Description = "Soins et régénération −50 %", Healing = 0.5 },
+		{ Title = "Brutal", Description = "Ennemis +25 % de dégâts", EnemyDamage = 1.25 },
+		{ Title = "Marée", Description = "Ennemis 30 % plus nombreux", Density = 1.3 },
+		{ Title = "Choix restreint", Description = "Une carte de moins à chaque niveau", CardsLess = 1 },
+		{ Title = "Cauchemar", Description = "Ennemis +50 % de PV et +20 % de dégâts", EnemyHealth = 1.5, EnemyDamage = 1.2 },
+	},
+	CoinBonusPerLevel = 0.25, -- pièces de fin de partie +25 % par niveau au-dessus de 1
+}
+
+-- Malédictions proposées pendant la partie (cartes Kind = "curse" de Config.Upgrades)
+Config.Curses = {
+	MinLevel = 5, -- pas avant ce niveau de personnage
+	Chance = 0.2, -- chance qu'une des cartes d'un tirage soit une malédiction
+}
+
+-- Actions sur les cartes (charges : stats Rerolls, Skips, Banishes)
+Config.CardActions = {
+	SkipHeal = 0.15, -- part des PV max rendue en passant
+}
+
+-- Événements pendant la partie : un toutes les IntervalMin..IntervalMax s, jamais à moins de
+-- AvoidBoss s d'un boss. Réussir un événement compte pour les quêtes ; sanctuaire et chasse
+-- donnent un coffre.
+-- Événements : thème d'une vague (champ Event de Config.Run.Waves). Ils durent au plus
+-- Duration s et s'arrêtent avec les apparitions de la vague (sanctuaire / chasse ratés s'ils
+-- ne sont pas finis). MinWave : pas avant cette vague quand l'événement est tiré au hasard.
+Config.Events = {
+	List = {
+		{ Id = "goldRush", Icon = "meta:goldRush", Title = "Ruée vers l'or !", Description = "Des slimes dorés partout", Duration = 25, Weight = 2 },
+		{ Id = "swarm", Icon = "meta:swarm", Title = "Essaim !", Description = "Une nuée de slimes vifs", Duration = 30, Weight = 2, MinWave = 4 },
+		{ Id = "night", Icon = "meta:night", Title = "La nuit tombe…", Description = "On n'y voit plus rien", Duration = 40, Weight = 2, MinWave = 6 },
+		{ Id = "shrine", Icon = "meta:shrine", Title = "Un sanctuaire apparaît !", Description = "Reste dans le cercle pour gagner un coffre", Duration = 40, Weight = 3, Radius = 7, Channel = 5, Distance = { 45, 70 }, SpawnBoost = 1.5 },
+		{ Id = "hunt", Icon = "meta:hunt", Title = "Chasse : un slime doré s'enfuit !", Description = "Attrape-le avant qu'il disparaisse", Duration = 30, Weight = 3, HealthMult = 12, Speed = 12.5 },
+	},
+}
+
+-- Défis : objectifs permanents. Récompense en pièces, et parfois un déblocage (cartes avec
+-- Unlock = Id, bonus de boutique avec Unlock = Id). La condition est codée dans Meta.luau (par Id).
+Config.Challenges = {
+	{ Id = "win1", Title = "Premier triomphe", Description = "Gagner une partie", Reward = 200, Unlocks = "Mode Sans fin, carte Peau dure" },
+	{ Id = "winMage", Title = "Maître du feu", Description = "Gagner avec le Mage de feu", Reward = 250 },
+	{ Id = "winKnight", Title = "Lame d'honneur", Description = "Gagner avec le Chevalier", Reward = 250 },
+	{ Id = "winRanger", Title = "Œil du faucon", Description = "Gagner avec le Rôdeur", Reward = 250 },
+	{ Id = "diff3", Title = "Ça se corse", Description = "Gagner au danger 3", Reward = 400 },
+	{ Id = "diff6", Title = "Survivant aguerri", Description = "Gagner au danger 6", Reward = 800 },
+	{ Id = "diff10", Title = "Cauchemar vaincu", Description = "Gagner au danger 10", Reward = 2500 },
+	{ Id = "kills2000", Title = "Massacre", Description = "Tuer 2 000 ennemis en une partie", Reward = 250, Unlocks = "carte Puissance" },
+	{ Id = "elites25", Title = "Chasseur d'élites", Description = "Tuer 25 élites en une partie", Reward = 300, Unlocks = "carte Célérité" },
+	{ Id = "shrine", Title = "Pèlerin", Description = "Activer un sanctuaire", Reward = 150, Unlocks = "carte Chance" },
+	{ Id = "noHeal", Title = "Sans filet", Description = "Atteindre la vague 8 sans ramasser de soin", Reward = 300 },
+	{ Id = "evo3", Title = "Évolution totale", Description = "Obtenir 3 évolutions dans une partie", Reward = 400 },
+	{ Id = "level30", Title = "Expérimenté", Description = "Atteindre le niveau 30", Reward = 250, Unlocks = "Bannissement en boutique" },
+	{ Id = "cursed3", Title = "Maudit", Description = "Gagner avec 3 malédictions", Reward = 500 },
+	{ Id = "endless20", Title = "Infatigable", Description = "Atteindre la vague 20 en mode Sans fin", Reward = 500 },
+	{ Id = "daily", Title = "Assidu", Description = "Terminer un défi du jour", Reward = 150 },
+}
+
+-- Quêtes du jour : PerDay tirées chaque jour (même tirage pour un joueur toute la journée).
+-- Stat : compteur de la journée (cumulé sur les parties) ; Best = meilleur score d'une partie.
+-- La récompense est versée à la fin de la partie qui la termine.
+Config.Quests = {
+	PerDay = 3,
+	Pool = {
+		{ Id = "kills", Title = "Tuer 800 ennemis", Stat = "kills", Goal = 800, Reward = 80 },
+		{ Id = "elites", Title = "Tuer 10 élites", Stat = "eliteKills", Goal = 10, Reward = 100 },
+		{ Id = "bosses", Title = "Vaincre 3 boss", Stat = "bossKills", Goal = 3, Reward = 100 },
+		{ Id = "survive", Title = "Atteindre la vague 7", Stat = "wave", Goal = 7, Best = true, Reward = 80 },
+		{ Id = "chests", Title = "Ouvrir 4 coffres", Stat = "chests", Goal = 4, Reward = 90 },
+		{ Id = "events", Title = "Réussir 3 événements", Stat = "events", Goal = 3, Reward = 90 },
+		{ Id = "mage", Title = "Jouer 2 parties avec le Mage", Stat = "runs_mage", Goal = 2, Reward = 70 },
+		{ Id = "knight", Title = "Jouer 2 parties avec le Chevalier", Stat = "runs_knight", Goal = 2, Reward = 70 },
+		{ Id = "ranger", Title = "Jouer 2 parties avec le Rôdeur", Stat = "runs_ranger", Goal = 2, Reward = 70 },
+		{ Id = "win", Title = "Gagner une partie", Stat = "wins", Goal = 1, Reward = 150 },
+		{ Id = "curses", Title = "Prendre 2 malédictions", Stat = "curses", Goal = 2, Reward = 80 },
+	},
+	FirstWinBonus = 100, -- pièces en plus pour la première victoire de la journée
+}
+
+-- Maîtrise : chaque personnage gagne de l'XP de maîtrise à chaque partie. Chaque niveau donne
+-- DamagePerLevel de dégâts en plus avec ce personnage, et CoinsPerLevel pièces une fois.
+-- Levels = XP totale pour atteindre chaque niveau.
+Config.Mastery = {
+	XpPerWave = 8, -- par vague terminée
+	KillsPerXp = 20,
+	VictoryXp = 120,
+	DifficultyXp = 0.2, -- XP de victoire +20 % par niveau de danger au-dessus de 1
+	Levels = { 100, 250, 450, 700, 1000, 1400, 1900, 2500, 3200, 4000 },
+	DamagePerLevel = 0.02,
+	CoinsPerLevel = 100,
+}
+
+-- Défi du jour : mêmes règles pour tout le monde ce jour-là (personnage, danger, 2
+-- modificateurs tirés d'après la date UTC). Classement du jour : OrderedDataStore.
+-- Récompense : Reward pièces à la première partie terminée du jour.
+Config.Daily = {
+	Difficulties = { 2, 3, 4, 5 },
+	ModifierCount = 2,
+	Reward = 150,
+	LeaderboardSize = 10,
+	Modifiers = {
+		{ Id = "swarm", Title = "Essaim", Description = "Ennemis 40 % plus nombreux", Density = 1.4 },
+		{ Id = "fragile", Title = "Fragile", Description = "PV max −30 %", PlayerHealth = 0.7 },
+		{ Id = "fast", Title = "Pressés", Description = "Ennemis +15 % de vitesse", EnemySpeed = 1.15 },
+		{ Id = "elite", Title = "Élite", Description = "Élites 3× plus fréquentes", EliteChance = 3 },
+		{ Id = "rich", Title = "Fortune", Description = "Pièces de fin ×2", CoinMult = 2 },
+		{ Id = "wise", Title = "Sagesse", Description = "XP +50 %", PlayerXp = 1.5 },
+		{ Id = "dry", Title = "Disette", Description = "Soins −70 %", Healing = 0.3 },
+		{ Id = "tough", Title = "Coriaces", Description = "Ennemis +40 % de PV", EnemyHealth = 1.4 },
+	},
+}
+
+-- Mode Sans fin (débloqué par le défi win1) : le Roi ne termine pas la partie. Après la
+-- dernière vague, les vagues continuent (réglages de la dernière, sans son boss) : un boss
+-- toutes les BossEvery vagues, un Roi toutes les KingEvery, et de plus en plus d'ennemis.
+-- Score = vague atteinte.
+Config.Endless = {
+	BossEvery = 5,
+	KingEvery = 10, -- (multiple de BossEvery : un Roi remplace alors le boss)
+	DensityPerWave = 0.08, -- densité +8 % par vague après la dernière
+	KingBonus = 150, -- pièces à chaque Roi tué
 }
 
 return Config

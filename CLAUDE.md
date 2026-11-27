@@ -87,23 +87,46 @@ ou en fichiers `*.model.json` dans `src/`.
 - Caméra isométrique fixe (`IsometricCamera.client.luau`, `Config.Camera`) : le générateur
   lit Yaw / Pitch / Distance pour calculer la zone à garder dégagée.
 - Contrôles joueur : ceux par défaut de Roblox (déplacement, saut).
-- HUD : **rien sous la barre d'XP** pendant le jeu (ça cache la vue, surtout sur téléphone).
-  Tués / chrono / pièces en haut à droite à hauteur des boutons Roblox (`RunUI`), barre du
-  boss en bas au centre, sorts en bas à droite.
+- HUD : **rien au centre en haut** pendant le jeu (ça cache la vue, surtout sur téléphone).
+  Barre d'XP fine (22 px) dans la bande des boutons Roblox, à droite du menu / chat
+  (`ProgressionUI`, placée d'après `GuiService.TopbarInset`).
+  Tués / vague (« Vague 4/10 », jauge et détail de la phase) / pièces en haut à droite à
+  hauteur des boutons Roblox (`RunUI`), barre du boss et bouton « Prêt » en bas au centre,
+  sorts en bas à droite.
 
 ## Boucle de jeu
 
 Réglages dans `src/shared/Config.luau` (`Run`, `Pickups`, `Shop`, `Player`, `Upgrades`, `Enemy.Variants`).
 
-- **Partie** (`Run.luau`) : chrono (arrêté pendant cartes / coffre), vagues `Config.Run.Waves`
-  selon le temps, hordes en cercle, boss à `BossTimes`, boss final (`king`) à `Duration` :
-  le tuer = victoire ; tous les joueurs morts = défaite. Fin → bilan, pièces gagnées,
-  écran de fin (`EndScreen.client.luau`), « Rejouer » → `Run.restart()` (abonnés : `Run.onReset`).
+- **Partie en vagues** (`Run.luau` garde l'état, `Combat.server.luau` change les phases) :
+  `Config.Run.WaveCount` (10) vagues de `Config.Run.Waves`. Chaque vague : phase `fight`
+  (**pas de chrono** : `Count` slimes × densité apparaissent, horde quand la fraction
+  `Horde.HordeAt` est apparue si `Horde`, boss si `Boss`,
+  événement si `Event`), phase `clear` (plus d'apparitions, les survivants foncent, flèches
+  `WavePointers.client.luau` sous `Rush.ArrowsBelow`), phase `break` (`BreakDuration` s :
+  gemmes / pièces / coffres ramassés, bouton « Prêt » → remote `WaveReady`). Les cartes de
+  niveau et les coffres s'ouvrent dès qu'ils sont gagnés, en combat comme en pause (le jeu se
+  met en pause pendant le choix). Attributs : `RunWave`, `RunPhase`, `RunPhaseLeft` (pause),
+  `RunRemaining` (slimes à tuer : à venir + en vie), `RunWaveTotal` (pour la jauge).
+  PV / dégâts des slimes selon la vague. Vague 5 = boss, vague 10 = Roi : le tuer = victoire ;
+  tous les joueurs morts = défaite. Le temps de jeu (`RunTime`, arrêté pendant cartes / coffre)
+  n'est plus affiché : il sert seulement aux durées internes (événements, gemmes). Record du
+  profil = vagues terminées (`BestWave`). Fin → bilan, pièces gagnées, écran de fin (`EndScreen.client.luau`),
+  « Rejouer » → `Run.restart()` (abonnés : `Run.onReset`).
 - **Personnages** (`Config.Characters`, conception dans `docs/personnages.md`) : choisis au début
   de chaque partie sur `CharacterSelect.client.luau` (jeu en pause, attribut `CharacterPick`,
   remote `ChooseCharacter`), dernier choix gardé dans le profil. Stats de départ par perso ;
   bonus de niveau / boutique avec `Character = "id"` réservés à ce perso, sans = communs.
   `Ready = false` = carte « Bientôt ».
+  - **Modèles 3D à la place de l'avatar** (`CharacterRigs.server.luau`) : champ `Model = { AssetId, Rig,
+    GlowColor }` d'un personnage. Modèle construit par script dans Blender
+    (`tools/blender/build_<perso>.py`, source `assets/vfx/characters/<perso>/`), exporté par
+    `tools/blender/export_character.py` : GLB dans `assets/vfx/` (seul dossier d'upload autorisé
+    dans Studio), texture palette (une case par matière), pièces nommées R15, parties `<Pièce>Glow`
+    passées en Neon, et JSON de rig `src/shared/<Perso>Rig.json` (articulations, HumanoidRootPart,
+    HipHeight). Le serveur charge le modèle (InsertService), monte le rig R15 (Motor6D) et remplace
+    le personnage du joueur ; les animations Roblox par défaut s'appliquent. Sans `Model` : avatar.
+    Après un changement du modèle : relancer build + export, renvoyer le GLB, changer `AssetId`.
   `DamageMult` multiplie tous les dégâts (bonus de boutique Puissance).
   - Kits : `KnightKit.luau` (Balayage, Charge, Bouclier épineux) et `RangerKit.luau`
     (flèches vers l'ennemi le plus proche, Pièges, Marque), appelés par `Combat.server.luau` avec un contexte
@@ -125,12 +148,35 @@ Réglages dans `src/shared/Config.luau` (`Run`, `Pickups`, `Shop`, `Player`, `Up
   barre de vie via attributs `BossName / BossHealth / BossMaxHealth` du workspace.
 - **Coffre** : bonus appliqués tout de suite, montrés par `ChestUI.client.luau` (attribut `ChestRewards`).
 - **Évolutions** : bonus `Kind = "evolution"` avec `RequiresMax`, toujours proposés en premier.
+- **Nouveaux ennemis** (`Config.Enemy.Variants`, champ `Behavior`, réglages `Config.Enemy.Behaviors`) :
+  Cracheur (`ranged`, projectiles `Projectiles.luau`), Diviseur (`split` → Éclats), Kamikaze (`bomb`,
+  explosion annoncée), Gardien (`shield`, −50 % de dégâts autour de lui). Textures `purple`, `teal`,
+  `orange`, `ice` (`Config.Enemy.Textures`). **Élites** (`Config.Elites`) : pouvoir encodé sur les 3 bits hauts de l'octet de
+  variante (`EnemyProtocol.packVariant`). **Boss** : attaques `Config.Enemy.BossAttacks` (charge,
+  frappe au sol, salve, renforts, flaques), enragés sous 50 %.
+- **Zones au sol** (`Hazards.luau` → `HazardVisuals.client.luau`) : toujours annoncées par un cercle.
+- **Danger / modes** (`RunMods.luau`, `Config.Difficulty`, `Config.Daily`, `Config.Endless`) : choisis
+  sur l'écran de départ (2e argument de `ChooseCharacter`, premier joueur du serveur seulement).
+  Gagner au danger N débloque N+1. Défi du jour : règles tirées de la date UTC, classement
+  OrderedDataStore `SurvivalDailyV2_<jour>` (score = vagues terminées × 10000 + tués).
+  Sans fin : débloqué par le défi `win1` ; vagues sans limite après la 10e (boss toutes les
+  `BossEvery`, Roi toutes les `KingEvery`), record = vague atteinte.
+- **Malédictions** : cartes `Kind = "curse"` (`RunMod` = modificateur de partie). **Relance / Passe /
+  Bannissement** : stats `Rerolls`, `Skips`, `Banishes`, remote `CardAction`.
+- **Événements** (`Events.luau`, `Config.Events` → `EventVisuals.client.luau`) : ruée vers l'or,
+  essaim, nuit, sanctuaire, chasse. Thème d'une vague (champ `Event`, Id ou `"random"`) :
+  lancés au début de la vague, arrêtés avec les apparitions (`Events.endWave`).
+- **Méta-progression** (`Meta.luau`) : défis (`Config.Challenges`, conditions codées par Id dans
+  `Meta.luau`), quêtes du jour (`Config.Quests`), maîtrise par personnage (`Config.Mastery`),
+  bestiaire. Cartes / bonus de boutique avec `Unlock = "idDuDéfi"` verrouillés avant.
+  Interface : `HubPanels.luau` (Quêtes / Défis / Bestiaire / Classement).
 - **Profils** (`Profiles.luau`, DataStore `SurvivalProfiles_v1`) : pièces, bonus permanents
-  (`Config.Shop`), records. Si le DataStore échoue (Studio sans « Enable Studio Access to API
+  (`Config.Shop`), records, méta-progression (attribut `MetaData` en JSON pour l'interface). Si le DataStore échoue (Studio sans « Enable Studio Access to API
   Services »), le profil n'est jamais sauvegardé (pour ne pas écraser une vraie sauvegarde).
 - Tests en Studio (attributs du workspace) : `DebugAddXp = N`, `DebugChest = true`,
-  `DebugRunTime = secondes` (ex. 178 → boss), `DebugUpgrade = "charge,whirlwind"` (bonus
-  appliqués sans conditions). À poser côté serveur (un attribut posé par le client ne remonte pas).
+  `DebugWave = N` (saute au début de la vague N, ex. 5 → boss), `DebugUpgrade = "charge,whirlwind"` (bonus
+  appliqués sans conditions), `DebugGodMode = true` (invincible), `DebugEvent = "shrine"`
+  (lance un événement). À poser côté serveur (un attribut posé par le client ne remonte pas).
 
 ## Images à générer (ChatGPT) — à proposer sans attendre qu'on le demande
 
