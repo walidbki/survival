@@ -55,14 +55,15 @@ local function formatTime(seconds: number): string
 end
 
 ---------------------------------------------------------------------------
--- Ligne d'infos sous la barre d'XP : [crâne] tués | chrono | [pièces] pièces
+-- Ligne d'infos en haut à droite, à hauteur des boutons Roblox : [crâne] tués | chrono | [pièces]
+-- (rien sous la barre d'XP : ça cache la vue du joueur, surtout sur téléphone)
 ---------------------------------------------------------------------------
 
 local infoRow = Instance.new("Frame")
 infoRow.Name = "Info"
-infoRow.AnchorPoint = Vector2.new(0.5, 0)
-infoRow.Position = UDim2.new(0.5, 0, 0, 102)
-infoRow.Size = UDim2.new(0.6, 0, 0, 34)
+infoRow.AnchorPoint = Vector2.new(1, 0)
+infoRow.Position = UDim2.new(1, -12, 0, 10)
+infoRow.Size = UDim2.fromOffset(290, 30)
 infoRow.BackgroundTransparency = 1
 infoRow.Parent = gui
 local infoLimit = Instance.new("UISizeConstraint")
@@ -153,7 +154,7 @@ local function counter(iconName: string, right: boolean, color: Color3): TextLab
 	layout.Padding = UDim.new(0, 4)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = holder
-	local icon = Icons.ui(iconName, { Size = UDim2.fromOffset(30, 30), LayoutOrder = 1 })
+	local icon = Icons.ui(iconName, { Size = UDim2.fromOffset(26, 26), LayoutOrder = 1 })
 	icon.Parent = holder
 	return text(holder, {
 		LayoutOrder = 2,
@@ -222,14 +223,14 @@ refreshKills()
 refreshCoins()
 
 ---------------------------------------------------------------------------
--- Barre de vie du boss
+-- Barre de vie du boss : en bas au centre (rien sous la barre d'XP)
 ---------------------------------------------------------------------------
 
 local bossFrame = Instance.new("Frame")
 bossFrame.Name = "BossBar"
-bossFrame.AnchorPoint = Vector2.new(0.5, 0)
-bossFrame.Position = UDim2.new(0.5, 0, 0, 158)
-bossFrame.Size = UDim2.new(0.5, 0, 0, 40)
+bossFrame.AnchorPoint = Vector2.new(0.5, 1)
+bossFrame.Position = UDim2.new(0.5, 0, 1, -24)
+bossFrame.Size = UDim2.new(0.4, 0, 0, 40)
 bossFrame.BackgroundTransparency = 1
 bossFrame.Visible = false
 bossFrame.Parent = gui

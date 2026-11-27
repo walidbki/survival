@@ -75,6 +75,7 @@ type Visual = {
 }
 
 local visuals: { [number]: Visual } = {}
+require(script.Parent.EnemyRegistry).visuals = visuals -- lecture seule pour les autres scripts
 local dying: { Visual } = {} -- morts en train de s'écraser avant de retourner au pool
 local pool: { Visual } = {}
 

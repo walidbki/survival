@@ -2,6 +2,7 @@
 #
 #   uv run --with numpy --with pillow python tools/prepare_ui_fx.py
 #   uv run --with numpy --with pillow python tools/prepare_ui_fx.py ui_icons   (second atlas seul)
+#   uv run --with numpy --with pillow python tools/prepare_ui_fx.py characters (persos : icônes + portraits)
 #
 # Interface (fond magenta -> transparence) :
 #   - icons.png : les 4 planches de 2x2 icônes rangées dans un atlas 4x4 de cases de 256 px
@@ -152,6 +153,60 @@ def build_ui_icons():
     save(bleed(atlas, passes=2), OUT_UI, "ui_icons.png")
 
 
+# Personnages (docs/personnages.md) : images ChatGPT déjà en PNG transparent, mais avec un
+# halo presque invisible (alpha 1-3 % aux couleurs criardes) et parfois un voile blanc.
+CHARACTER_ATLASES = {
+    # source : (sortie, voile blanc à retirer)
+    "knight_icons.png": ("knight_icons.png", False),
+    "ranger_icons.png": ("ranger_icons.png", False),
+    "evolution_icons.png": ("evolution_icons.png", True),
+}
+
+
+def load_rgba(folder, name):
+    return np.asarray(Image.open(os.path.join(folder, name)).convert("RGBA"), dtype=np.float32) / 255.0
+
+
+def clean_alpha(rgba, white_veil=False, lo=0.12, hi=0.35):
+    """Supprime le halo de faible opacité ; avec white_veil, retire aussi le fond blanchâtre."""
+    rgb, a = rgba[..., :3], rgba[..., 3]
+    if white_veil:
+        # voile = pixels clairs et peu saturés : on les rend transparents
+        sat = rgb.max(axis=2) - rgb.min(axis=2)
+        veil = smoothstep(0.6, 0.8, rgb.min(axis=2)) * (1 - smoothstep(0.15, 0.35, sat))
+        a = a * (1 - veil)
+    a = smoothstep(lo, hi, a) * a
+    a = np.clip(a / max(a.max(), 1e-3), 0, 1)  # les icônes reviennent à pleine opacité
+    return bleed(np.dstack([rgb, a]), passes=4)
+
+
+def grid_cells(rgba, cols, rows):
+    h, w = rgba.shape[:2]
+    return [rgba[r * h // rows:(r + 1) * h // rows, c * w // cols:(c + 1) * w // cols]
+            for r in range(rows) for c in range(cols)]
+
+
+def build_characters():
+    print("Personnages")
+    CELL = 256
+    for src, (out, veil) in CHARACTER_ATLASES.items():
+        img = clean_alpha(load_rgba(SRC_UI, src), white_veil=veil)
+        atlas = np.zeros((4 * CELL, 4 * CELL, 4), np.float32)
+        for i, part in enumerate(grid_cells(img, 4, 4)):
+            if (part[..., 3] > 0.04).sum() < 400:  # case vide
+                continue
+            r, c = divmod(i, 4)
+            atlas[r * CELL:(r + 1) * CELL, c * CELL:(c + 1) * CELL] = fit_cell(crop_alpha(part), CELL)
+        save(bleed(atlas, passes=2), OUT_UI, out)
+
+    PCELL = 512
+    img = clean_alpha(load_rgba(SRC_UI, "portraits.png"))
+    sheet = np.zeros((PCELL, 3 * PCELL, 4), np.float32)
+    for i, part in enumerate(grid_cells(img, 3, 1)):
+        sheet[:, i * PCELL:(i + 1) * PCELL] = fit_cell(crop_alpha(part), PCELL, fill=0.98)
+    save(bleed(sheet, passes=2), OUT_UI, "portraits.png")
+
+
 def main():
     print("Interface")
     CELL = 256
@@ -182,5 +237,8 @@ if __name__ == "__main__":
     import sys
     if sys.argv[1:] == ["ui_icons"]:  # seulement le second atlas
         build_ui_icons()
+        sys.exit(0)
+    if sys.argv[1:] == ["characters"]:  # atlas et portraits des personnages
+        build_characters()
         sys.exit(0)
     main()

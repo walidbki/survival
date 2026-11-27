@@ -45,13 +45,13 @@ export type SpellButton = {
 	scale: UIScale,
 	shade: Frame, -- voile de recharge (piloté par SpellBar.setCooldown)
 	shadeGradient: UIGradient,
-	icon: ImageLabel,
+	icon: GuiObject, -- ImageLabel, ou pastille tant que l'atlas du kit n'est pas envoyé
 	cooldownText: TextLabel,
 }
 
 export type Options = {
 	name: string,
-	icon: string, -- clé de Config.Assets.IconCells
+	icon: string, -- clé de Config.Assets.IconCells, ou "knight:charge" (atlas de kit)
 	key: string, -- touche affichée (cachée sur écran tactile)
 	order: number,
 	stroke: Color3, -- couleur du cercle de mise en évidence
@@ -87,12 +87,12 @@ function SpellBar.createButton(opts: Options): SpellButton
 	local scale = Instance.new("UIScale")
 	scale.Parent = button
 
-	local icon = Icons.create(opts.icon, {
+	local icon = Icons.forKey(opts.icon, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(0.6, 0.6),
 		ZIndex = 2,
-	})
+	}, opts.stroke)
 	icon.Parent = button
 
 	-- Voile de recharge : disque sombre dont la partie basse reste opaque
@@ -167,7 +167,9 @@ function SpellBar.setCooldown(sb: SpellButton, ratio: number, remaining: number)
 			NumberSequenceKeypoint.new(1, 0),
 		})
 	end
-	sb.icon.ImageColor3 = if ratio > 0 then Color3.fromRGB(150, 150, 160) else Color3.new(1, 1, 1)
+	if sb.icon:IsA("ImageLabel") then
+		sb.icon.ImageColor3 = if ratio > 0 then Color3.fromRGB(150, 150, 160) else Color3.new(1, 1, 1)
+	end
 	sb.cooldownText.Text = if remaining > 0 then tostring(math.ceil(remaining)) else ""
 end
 

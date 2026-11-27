@@ -19,7 +19,9 @@ local localPlayer = Players.LocalPlayer
 
 local KIND_GEM, KIND_COIN, KIND_HEAL, KIND_MAGNET, KIND_CHEST = 1, 2, 3, 4, 5
 local SPAWN_TIME = 0.35 -- jaillissement
-local FLY_TIME = 0.28 -- vol vers le joueur
+local FLY_TIME = 0.28 -- vol vers le joueur (objet ramassé à portée)
+local FLY_SPEED = 90 -- au-delà de ~25 studs, le vol s'allonge (gemmes aspirées de loin)
+local FLY_TIME_MAX = 0.9
 local FAR_RADIUS = 110 -- au-delà : mis à jour une image sur FAR_INTERVAL
 local FAR_INTERVAL = 4
 local PARK = CFrame.new(0, -300, 0)
@@ -41,6 +43,7 @@ type Item = {
 	flyStart: number,
 	flyFrom: Vector3,
 	flyTo: Player?,
+	flyTime: number,
 }
 
 local items: { [number]: Item } = {}
@@ -225,6 +228,7 @@ local function spawnItem(id: number, kind: number, x: number, z: number, tier: n
 		flyStart = 0,
 		flyFrom = position,
 		flyTo = nil,
+		flyTime = FLY_TIME,
 	}
 end
 
@@ -255,6 +259,10 @@ Trace.connect(remote.OnClientEvent, "Objets PickupEvents", function(spawns: { nu
 			item.flyStart = now
 			item.flyFrom = item.part.Position
 			item.flyTo = Players:GetPlayerByUserId(collects[i + 1])
+			local character = item.flyTo and item.flyTo.Character
+			local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local distance = if root then (root.Position - item.flyFrom).Magnitude else 0
+			item.flyTime = math.clamp(distance / FLY_SPEED, FLY_TIME, FLY_TIME_MAX)
 			table.insert(flying, item)
 		end
 	end
@@ -314,7 +322,7 @@ Trace.connect(RunService.RenderStepped, "Objets RenderStepped", function()
 	-- Vol vers le joueur : accélère, petit arc, puis disparaît
 	for i = #flying, 1, -1 do
 		local item = flying[i]
-		local a = (now - item.flyStart) / FLY_TIME
+		local a = (now - item.flyStart) / item.flyTime
 		local targetCharacter = item.flyTo and item.flyTo.Character
 		local target = targetCharacter and targetCharacter:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if a >= 1 or not target then

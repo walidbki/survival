@@ -87,6 +87,9 @@ ou en fichiers `*.model.json` dans `src/`.
 - Caméra isométrique fixe (`IsometricCamera.client.luau`, `Config.Camera`) : le générateur
   lit Yaw / Pitch / Distance pour calculer la zone à garder dégagée.
 - Contrôles joueur : ceux par défaut de Roblox (déplacement, saut).
+- HUD : **rien sous la barre d'XP** pendant le jeu (ça cache la vue, surtout sur téléphone).
+  Tués / chrono / pièces en haut à droite à hauteur des boutons Roblox (`RunUI`), barre du
+  boss en bas au centre, sorts en bas à droite.
 
 ## Boucle de jeu
 
@@ -96,11 +99,28 @@ Réglages dans `src/shared/Config.luau` (`Run`, `Pickups`, `Shop`, `Player`, `Up
   selon le temps, hordes en cercle, boss à `BossTimes`, boss final (`king`) à `Duration` :
   le tuer = victoire ; tous les joueurs morts = défaite. Fin → bilan, pièces gagnées,
   écran de fin (`EndScreen.client.luau`), « Rejouer » → `Run.restart()` (abonnés : `Run.onReset`).
+- **Personnages** (`Config.Characters`, conception dans `docs/personnages.md`) : choisis au début
+  de chaque partie sur `CharacterSelect.client.luau` (jeu en pause, attribut `CharacterPick`,
+  remote `ChooseCharacter`), dernier choix gardé dans le profil. Stats de départ par perso ;
+  bonus de niveau / boutique avec `Character = "id"` réservés à ce perso, sans = communs.
+  `Ready = false` = carte « Bientôt ».
+  `DamageMult` multiplie tous les dégâts (bonus de boutique Puissance).
+  - Kits : `KnightKit.luau` (Balayage, Charge, Bouclier épineux) et `RangerKit.luau`
+    (flèches vers l'ennemi le plus proche, Pièges, Marque), appelés par `Combat.server.luau` avec un contexte
+    (requêtes, dégâts, poussée). Sorts : remote `KitCast(nom, direction)` ; effets : remote
+    `KitFx(genre, …)` → `KnightClient` / `RangerClient.client.luau`.
+    Pas de jauge Rage / Élan : retirées à la demande de l'utilisateur (2026-11-27).
+    Réglages fixes dans `Config.Knight` / `Config.Ranger`, valeurs qui évoluent = stats.
+  - Ne jamais appeler `queryTargets` pendant qu'on parcourt son résultat (tampon partagé) :
+    noter les cibles d'abord, frapper ensuite. Idem dans les rappels `onKill` (différer).
+  - Icônes des kits : `Config.Assets.KitAtlases` (vides = pastilles de couleur), clé
+    `Icon = "knight:charge"`.
 - **Vie** (`Progression.luau`) : PV, invulnérabilité courte après un coup, régénération,
   résurrection (bonus de boutique). Les slimes infligent `Variant.Damage` × `Run.damageMult()`.
 - **Objets au sol** (`Pickups.luau` → `PickupVisuals.client.luau`) : gemmes d'XP (l'XP ne vient
   que des gemmes), pièces, soin, aimant, coffre de boss. Le gain est décidé dans
-  `Combat.server.luau` (`Pickups.setHandler`).
+  `Combat.server.luau` (`Pickups.setHandler`). Une gemme restée au sol plus de
+  `Config.Pickups.GemAutoCollect` s (temps de partie) vole seule vers le joueur le plus proche.
 - **Boss** : variantes `Boss = true`, hors grille spatiale (`bosses`, `queryTargets`), charge,
   barre de vie via attributs `BossName / BossHealth / BossMaxHealth` du workspace.
 - **Coffre** : bonus appliqués tout de suite, montrés par `ChestUI.client.luau` (attribut `ChestRewards`).
@@ -109,7 +129,29 @@ Réglages dans `src/shared/Config.luau` (`Run`, `Pickups`, `Shop`, `Player`, `Up
   (`Config.Shop`), records. Si le DataStore échoue (Studio sans « Enable Studio Access to API
   Services »), le profil n'est jamais sauvegardé (pour ne pas écraser une vraie sauvegarde).
 - Tests en Studio (attributs du workspace) : `DebugAddXp = N`, `DebugChest = true`,
-  `DebugRunTime = secondes` (ex. 178 → boss).
+  `DebugRunTime = secondes` (ex. 178 → boss), `DebugUpgrade = "charge,whirlwind"` (bonus
+  appliqués sans conditions). À poser côté serveur (un attribut posé par le client ne remonte pas).
+
+## Images à générer (ChatGPT) — à proposer sans attendre qu'on le demande
+
+Dès qu'une tâche a besoin d'une image (texture, décal, atlas, icône, élément de menu / HUD,
+fond d'écran, sprite d'effet ou de particule…), **donner d'office le prompt ChatGPT**,
+même si l'utilisateur ne l'a pas demandé. L'utilisateur génère l'image lui-même dans ChatGPT ;
+Claude ne la génère pas et n'utilise pas son compte.
+
+- Ne jamais laisser un placeholder sans le dire : s'il en faut un en attendant l'image,
+  le signaler et donner le prompt dans la même réponse.
+- Pour chaque image, un bloc prêt à copier contenant :
+  - le prompt (en anglais), avec le style du jeu : low-poly premium, couleurs franches,
+    lisible de loin en vue isométrique, cohérent avec les textures peintes du sol ;
+  - taille et ratio (puissance de 2 si c'est une texture), fond transparent ou non,
+    tuile répétable sans raccord ou non, disposition de l'atlas (grille, nombre de cases) ;
+  - ce qu'il faut éviter (texte, ombres portées, perspective si l'image doit être vue de dessus…).
+- Dire aussi : le nom du fichier à enregistrer dans `assets/`, le traitement prévu
+  (ex. script de préparation comme `tools/prepare_ground.py`), et où ira l'ID Roblox
+  une fois l'image envoyée (`Config.luau`, `ArenaConfig.json`…).
+- Regrouper toutes les images d'une même tâche dans une seule liste, pour que
+  l'utilisateur les fasse d'un coup.
 
 ## Commandes
 

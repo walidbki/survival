@@ -26,6 +26,8 @@ local TreeObstacles = require(script.Parent.TreeObstacles)
 local Progression = require(script.Parent.Progression)
 local Run = require(script.Parent.Run)
 local Pickups = require(script.Parent.Pickups)
+local KnightKit = require(script.Parent.KnightKit)
+local RangerKit = require(script.Parent.RangerKit)
 local Trace = require(ReplicatedStorage.Shared.Trace)
 
 local enemyCfg = Config.Enemy
@@ -35,6 +37,8 @@ local pickupCfg = Config.Pickups
 local chargeCfg = enemyCfg.BossCharge
 local arenaRadius = (require(ReplicatedStorage.Shared.ArenaConfig) :: any).Radius :: number
 local stateRemote = ReplicatedStorage.Remotes.EnemyState :: RemoteEvent
+local kitCastRemote = ReplicatedStorage.Remotes.KitCast :: RemoteEvent
+local kitFxRemote = ReplicatedStorage.Remotes.KitFx :: RemoteEvent
 
 -- Banc d'essai : workspace:SetAttribute("BenchEnemies", N) maintient N slimes en vie
 -- (ignore les vagues). Les temps de simulation sont alors publiés dans
@@ -70,6 +74,9 @@ type Enemy = {
 	burnUntil: number, -- en feu jusqu'à (os.clock), 0 = pas en feu
 	burnDps: number,
 	burnOwner: Player?,
+	stunUntil: number, -- immobilisé jusqu'à (pièges du Rôdeur)
+	markUntil: number, -- marqué jusqu'à (Marque du chasseur) : subit markMult × dégâts
+	markMult: number,
 }
 
 local enemies: { Enemy } = {}
@@ -231,12 +238,16 @@ local function spawnEnemy(variantIndex: number, position: Vector3): Enemy
 	enemy.burnUntil = 0
 	enemy.burnDps = 0
 	enemy.burnOwner = nil
+	enemy.stunUntil = 0
+	enemy.markUntil = 0
+	enemy.markMult = 1
 	table.clear(enemy.fireballHitAt)
 
 	table.insert(enemies, enemy)
 	if enemy.isBoss then
 		table.insert(bosses, enemy)
 	end
+	RangerKit.onSpawn(enemy)
 	return enemy
 end
 
@@ -274,10 +285,13 @@ local function dropLoot(enemy: Enemy)
 	end
 end
 
--- silent : pas de flash de touche (brûlure continue)
-local function damageEnemy(enemy: Enemy, amount: number, silent: boolean?)
+-- silent : pas de flash de touche (brûlure continue). source : joueur qui frappe (kits).
+local function damageEnemy(enemy: Enemy, amount: number, silent: boolean?, source: Player?)
 	if enemy.dead then
 		return
+	end
+	if enemy.markUntil > 0 and enemy.markUntil > os.clock() then
+		amount *= enemy.markMult
 	end
 	enemy.health -= amount
 	if enemy.health > 0 then
@@ -290,6 +304,8 @@ local function damageEnemy(enemy: Enemy, amount: number, silent: boolean?)
 	enemy.dead = true
 	Run.addKill()
 	dropLoot(enemy)
+	KnightKit.onKill(enemy, source)
+	RangerKit.onKill(enemy, source)
 	local index = table.find(enemies, enemy)
 	if index then
 		-- Retrait par échange avec le dernier (l'ordre n'a pas d'importance)
@@ -425,7 +441,7 @@ local function updateFireballHits(now: number, serverTime: number)
 			ballPositions
 		)
 		local hitRadius = stats.FireballSize * fireCfg.HitRadiusPerSize
-		local damage = stats.FireballDamage
+		local damage = stats.FireballDamage * stats.DamageMult
 		local burns = stats.FireballBurn >= 1
 		local queryRadius = hitRadius + maxHalfHeight * 1.5 + enemyCfg.SeparationRadius
 		for i, ballPos in positions do
@@ -477,12 +493,61 @@ local function canCast(player: Player): boolean
 	return Run.isPlaying() and Progression.isAlive(player) and not Progression.isPaused()
 end
 
+---------------------------------------------------------------------------
+-- Kits du Chevalier et du Rôdeur (KnightKit.luau, RangerKit.luau)
+---------------------------------------------------------------------------
+
+local function getRoot(player: Player): BasePart?
+	local character = player.Character
+	return character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+-- Déplace un ennemi (recul, attraction) sans sortir de l'arène ni entrer dans un arbre
+local function pushEnemy(enemy: Enemy, offset: Vector3)
+	local moved = clampToArena(enemy.position + flat(offset), 1.5 + (enemy.radius - BASE_RADIUS))
+	enemy.position = TreeObstacles.pushOut(moved, enemy.radius * TREE_BODY)
+end
+
+local kitContext = {
+	queryTargets = queryTargets,
+	damageEnemy = damageEnemy,
+	pushEnemy = pushEnemy,
+	flat = flat,
+	clampToArena = clampToArena,
+	canCast = canCast,
+	getRoot = getRoot,
+	-- Marge des requêtes : la grille date du début du tick
+	margin = maxHalfHeight * 1.5 + enemyCfg.SeparationRadius,
+	fx = function(kind: string, ...)
+		kitFxRemote:FireAllClients(kind, ...)
+	end,
+}
+KnightKit.init(kitContext)
+RangerKit.init(kitContext)
+
+-- Sorts des kits : (nom, vecteur) ; chaque kit valide ce qui le concerne
+kitCastRemote.OnServerEvent:Connect(function(player: Player, spell: unknown, vector: unknown)
+	if type(spell) ~= "string" then
+		return
+	end
+	local v = if typeof(vector) == "Vector3" then vector :: Vector3 else nil
+	Trace.mark(player.Name .. " lance " .. spell)
+	if not KnightKit.cast(player, spell, v) then
+		RangerKit.cast(player, spell, v)
+	end
+end)
+
+Players.PlayerRemoving:Connect(function(player)
+	KnightKit.removePlayer(player)
+	RangerKit.removePlayer(player)
+end)
+
 local function queueMeteor(player: Player, position: Vector3, stats, fallTime: number)
 	table.insert(meteors, {
 		player = player,
 		position = clampToArena(position, 1),
 		impactAt = os.clock() + fallTime,
-		damage = stats.MeteorDamage,
+		damage = stats.MeteorDamage * stats.DamageMult,
 		radius = stats.MeteorRadius,
 	})
 	meteorFxRemote:FireAllClients(position, stats.MeteorRadius, fallTime)
@@ -602,8 +667,8 @@ castPhoenixRemote.OnServerEvent:Connect(function(player: Player, direction: unkn
 			start = os.clock(),
 			traveled = 0,
 			halfWidth = stats.PhoenixWidth / 2,
-			damage = stats.PhoenixDamage,
-			burnDps = stats.PhoenixBurnDps,
+			damage = stats.PhoenixDamage * stats.DamageMult,
+			burnDps = stats.PhoenixBurnDps * stats.DamageMult,
 			burnDuration = stats.PhoenixBurnDuration,
 			hit = {},
 		})
@@ -661,7 +726,7 @@ local function updateBurns(dt: number, now: number)
 				enemy.burnDps = 0
 				enemy.burnOwner = nil
 			else
-				damageEnemy(enemy, enemy.burnDps * dt, true)
+				damageEnemy(enemy, enemy.burnDps * dt, true, enemy.burnOwner)
 			end
 		end
 	end
@@ -740,7 +805,8 @@ local function simulate(dt: number, now: number)
 		local move = Vector3.zero
 		local target = enemy.target
 		local targetPos = target and rootPositions[target]
-		if target and targetPos then
+		local stunned = now < enemy.stunUntil
+		if target and targetPos and not stunned then
 			local toTarget = targetPos - enemy.position
 			local distance = toTarget.Magnitude
 			if distance > 0.01 then
@@ -767,7 +833,14 @@ local function simulate(dt: number, now: number)
 				enemy.lungeUntil = now + 0.2
 				local player = Players:GetPlayerFromCharacter(target.Parent)
 				if player then
-					local result = Progression.damage(player, enemy.damage)
+					-- Armure (au moins 1 dégât passe), puis Bouclier épineux du Chevalier
+					local amount = enemy.damage
+					local stats = Progression.getStats(player)
+					if stats and stats.Armor > 0 then
+						amount = math.max(1, amount - stats.Armor)
+					end
+					amount = KnightKit.onAttacked(player, enemy, amount)
+					local result = Progression.damage(player, amount)
 					if result then
 						table.insert(attacks, enemy.id)
 						table.insert(attacks, player.UserId)
@@ -829,6 +902,9 @@ local function simulate(dt: number, now: number)
 	updateMeteors(now)
 	updatePhoenixes(now)
 	updateBurns(dt, now)
+	local players = Players:GetPlayers()
+	KnightKit.update(dt, now, players)
+	RangerKit.update(dt, now, players)
 	sectionTime.hits += os.clock() - tHits
 
 	-- Ramassage des objets au sol
@@ -841,7 +917,7 @@ local function simulate(dt: number, now: number)
 			table.insert(collectors, { player = player, position = flat(root.Position), radius = stats.PickupRadius })
 		end
 	end
-	Pickups.update(collectors)
+	Pickups.update(collectors, Run.getTime())
 end
 
 ---------------------------------------------------------------------------
@@ -912,6 +988,8 @@ Run.onReset(function()
 	table.clear(hitIds)
 	table.clear(attacks)
 	table.clear(ignites)
+	KnightKit.reset()
+	RangerKit.reset()
 	spawnClock = 0
 	nextHordeAt = hordeCfg.FirstAt
 	nextBossIndex = 1

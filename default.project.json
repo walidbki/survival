@@ -44,6 +44,15 @@
         },
         "BuyPerk": {
           "$className": "RemoteEvent"
+        },
+        "ChooseCharacter": {
+          "$className": "RemoteEvent"
+        },
+        "KitCast": {
+          "$className": "RemoteEvent"
+        },
+        "KitFx": {
+          "$className": "RemoteEvent"
         }
       }
     },

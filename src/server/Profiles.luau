@@ -2,7 +2,7 @@
 -- à la boutique (Config.Shop) et records.
 --
 -- Copiés dans des attributs du Player pour l'interface : Coins, Perk_<id>, BestTime,
--- BestKills, BestLevel, ProfileLoaded.
+-- BestKills, BestLevel, ProfileLoaded, LastCharacter (dernier personnage choisi).
 -- Achat : Remotes.BuyPerk(id), validé ici (pièces, rang max).
 --
 -- Si le DataStore ne répond pas (Studio sans « Enable Studio Access to API Services »),
@@ -25,6 +25,7 @@ export type Profile = {
 	BestTime: number,
 	BestKills: number,
 	BestLevel: number,
+	Character: string,
 }
 
 local Profiles = {}
@@ -51,7 +52,7 @@ do
 end
 
 local function emptyProfile(): Profile
-	return { Coins = 0, Perks = {}, BestTime = 0, BestKills = 0, BestLevel = 0 }
+	return { Coins = 0, Perks = {}, BestTime = 0, BestKills = 0, BestLevel = 0, Character = Config.DefaultCharacter }
 end
 
 local function publish(player: Player, profile: Profile)
@@ -59,6 +60,7 @@ local function publish(player: Player, profile: Profile)
 	player:SetAttribute("BestTime", profile.BestTime)
 	player:SetAttribute("BestKills", profile.BestKills)
 	player:SetAttribute("BestLevel", profile.BestLevel)
+	player:SetAttribute("LastCharacter", profile.Character)
 	for _, perk in Config.Shop do
 		player:SetAttribute("Perk_" .. perk.Id, profile.Perks[perk.Id] or 0)
 	end
@@ -83,6 +85,9 @@ local function load(player: Player)
 					profile.BestTime = tonumber(data.BestTime) or 0
 					profile.BestKills = tonumber(data.BestKills) or 0
 					profile.BestLevel = tonumber(data.BestLevel) or 0
+					if type(data.Character) == "string" and Config.getCharacter(data.Character) then
+						profile.Character = data.Character
+					end
 					if type(data.Perks) == "table" then
 						for id, rank in data.Perks do
 							if perksById[id] and type(rank) == "number" then
@@ -133,15 +138,16 @@ function Profiles.waitLoaded(player: Player, timeout: number)
 	end
 end
 
--- Applique les bonus permanents aux stats de départ d'une partie
-function Profiles.applyPerks(player: Player, stats: { [string]: number })
+-- Applique les bonus permanents aux stats de départ d'une partie (ceux d'un autre
+-- personnage sont ignorés)
+function Profiles.applyPerks(player: Player, stats: { [string]: number }, character: string)
 	local profile = profiles[player]
 	if not profile then
 		return
 	end
 	for _, perk in Config.Shop do
 		local rank = profile.Perks[perk.Id] or 0
-		if rank > 0 then
+		if rank > 0 and (perk.Character == nil or perk.Character == character) then
 			if perk.Add then
 				stats[perk.Stat] += perk.Add * rank
 			end
@@ -149,6 +155,20 @@ function Profiles.applyPerks(player: Player, stats: { [string]: number })
 				stats[perk.Stat] *= perk.Mult ^ rank
 			end
 		end
+	end
+end
+
+-- Dernier personnage choisi (présélectionné à la partie suivante)
+function Profiles.getCharacter(player: Player): string
+	local profile = profiles[player]
+	return if profile then profile.Character else Config.DefaultCharacter
+end
+
+function Profiles.setCharacter(player: Player, character: string)
+	local profile = profiles[player]
+	if profile and profile.Character ~= character then
+		profile.Character = character
+		publish(player, profile)
 	end
 end
 

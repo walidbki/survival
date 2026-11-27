@@ -4,14 +4,18 @@
 -- Tout ce que le client affiche est copié dans des attributs du Player, répliqués
 -- automatiquement : Level, Xp, XpToNext, Health, Dead, chaque stat de Config.PlayerStats,
 -- UpgradeChoices = "niveau|id1,id2,id3" tant qu'un choix est en attente ("" sinon),
--- ChestRewards = "n|id1,id2" tant qu'un coffre est ouvert ("" sinon).
+-- ChestRewards = "n|id1,id2" tant qu'un coffre est ouvert ("" sinon),
+-- Character = personnage joué, CharacterPick = true tant que l'écran de choix du
+-- personnage est ouvert (au début de chaque partie ; le jeu est en pause comme pour les cartes).
 -- L'interface suit ces attributs : si le serveur attend un choix, les cartes sont
 -- forcément affichées (pas de message ponctuel qui pourrait être manqué).
 -- Le client renvoie son choix (Remotes.ChooseUpgrade), accepté seulement s'il
 -- fait partie des cartes tirées, et ferme le coffre (Remotes.CloseChest).
 --
--- Au début de chaque partie (reset), les stats repartent de Config.PlayerStats
--- plus les bonus permanents de la boutique (Profiles.applyPerks).
+-- Au début de chaque partie (reset), les stats repartent de Config.PlayerStats, modifiées
+-- par le personnage choisi (Config.Characters), plus les bonus permanents de la boutique
+-- (Profiles.applyPerks). Seuls les bonus communs et ceux du personnage sont tirés.
+-- Choix du personnage : Remotes.ChooseCharacter(id), accepté seulement pendant l'écran de choix.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -25,8 +29,11 @@ local progressCfg = Config.Progression
 local playerCfg = Config.Player
 local chooseRemote = ReplicatedStorage.Remotes.ChooseUpgrade :: RemoteEvent
 local closeChestRemote = ReplicatedStorage.Remotes.CloseChest :: RemoteEvent
+local chooseCharacterRemote = ReplicatedStorage.Remotes.ChooseCharacter :: RemoteEvent
 
 type State = {
+	character: string, -- Id dans Config.Characters
+	picking: boolean, -- écran de choix du personnage ouvert
 	level: number,
 	xp: number,
 	stats: { [string]: number },
@@ -58,7 +65,7 @@ function Progression.xpToNext(level: number): number
 end
 
 local function isWaiting(state: State): boolean
-	return state.choices ~= nil or state.chest ~= nil
+	return state.picking or state.choices ~= nil or state.chest ~= nil
 end
 
 local function applyWalkSpeed(player: Player, state: State)
@@ -94,6 +101,8 @@ local function publish(player: Player, state: State)
 	local chest = state.chest
 	player:SetAttribute("ChestRewards", if chest then state.chestCount .. "|" .. table.concat(chest, ",") else "")
 	player:SetAttribute("Dead", state.dead)
+	player:SetAttribute("Character", state.character)
+	player:SetAttribute("CharacterPick", state.picking)
 	publishHealth(player, state)
 	applyWalkSpeed(player, state)
 end
@@ -102,6 +111,9 @@ end
 -- tous les bonus de RequiresMax au maximum
 local function isAvailable(state: State, upgrade): boolean
 	local taken = state.taken
+	if upgrade.Character and upgrade.Character ~= state.character then
+		return false
+	end
 	if (taken[upgrade.Id] or 0) >= upgrade.Max then
 		return false
 	end
@@ -206,10 +218,19 @@ local function offerNext(state: State)
 	Trace.mark(string.format("cartes proposées (niveau %d) : %s — jeu en pause", state.choiceLevel, table.concat(choices, ",")))
 end
 
-local function newState(player: Player): State
+local function newState(player: Player, characterId: string, picking: boolean): State
+	local character = Config.getCharacter(characterId) or Config.getCharacter(Config.DefaultCharacter)
 	local stats = table.clone(Config.PlayerStats)
-	Profiles.applyPerks(player, stats)
+	for name, value in character.Stats or {} do
+		stats[name] = value
+	end
+	for name, mult in character.StatsMult or {} do
+		stats[name] *= mult
+	end
+	Profiles.applyPerks(player, stats, character.Id)
 	return {
+		character = character.Id,
+		picking = picking,
 		level = 1,
 		xp = 0,
 		stats = stats,
@@ -232,7 +253,7 @@ local function onPlayerAdded(player: Player)
 	if not player.Parent then
 		return
 	end
-	local state = newState(player)
+	local state = newState(player, Profiles.getCharacter(player), true)
 	states[player] = state
 	publish(player, state)
 	player.CharacterAdded:Connect(function(character)
@@ -262,6 +283,24 @@ chooseRemote.OnServerEvent:Connect(function(player: Player, upgradeId: unknown)
 	state.pendingLevels -= 1
 	offerNext(state)
 	publish(player, state)
+end)
+
+chooseCharacterRemote.OnServerEvent:Connect(function(player: Player, characterId: unknown)
+	local state = states[player]
+	if not state or not state.picking or type(characterId) ~= "string" then
+		return
+	end
+	-- Validation : personnage existant et jouable
+	local character = Config.getCharacter(characterId)
+	if not character or not character.Ready then
+		return
+	end
+	-- Rien n'a encore été joué (pause depuis le début) : on repart d'un état neuf
+	local fresh = newState(player, character.Id, false)
+	states[player] = fresh
+	Profiles.setCharacter(player, character.Id)
+	Trace.mark(player.Name .. " joue " .. character.Id)
+	publish(player, fresh)
 end)
 
 closeChestRemote.OnServerEvent:Connect(function(player: Player)
@@ -385,6 +424,20 @@ function Progression.getLevel(player: Player): number
 	return if state then state.level else 1
 end
 
+-- Personnage joué (Id de Config.Characters), nil si l'état n'existe pas encore
+function Progression.getCharacter(player: Player): string?
+	local state = states[player]
+	return state and state.character
+end
+
+-- Invulnérable pendant `seconds` (Charge du Chevalier)
+function Progression.setInvulnerable(player: Player, seconds: number)
+	local state = states[player]
+	if state then
+		state.hurtUntil = math.max(state.hurtUntil, os.clock() + seconds)
+	end
+end
+
 function Progression.getStats(player: Player): { [string]: number }?
 	local state = states[player]
 	return state and state.stats
@@ -416,7 +469,7 @@ function Progression.reset(player: Player)
 	if not states[player] then
 		return -- profil encore en chargement : onPlayerAdded créera l'état
 	end
-	local state = newState(player)
+	local state = newState(player, states[player].character, true)
 	states[player] = state
 	publish(player, state)
 end
@@ -424,6 +477,7 @@ end
 -- Tests (Studio uniquement) :
 --   workspace:SetAttribute("DebugAddXp", N) donne N XP à chaque joueur
 --   workspace:SetAttribute("DebugChest", true) donne un coffre à chaque joueur
+--   workspace:SetAttribute("DebugUpgrade", "id1,id2") applique ces bonus
 if RunService:IsStudio() then
 	workspace:GetAttributeChangedSignal("DebugAddXp"):Connect(function()
 		local amount = workspace:GetAttribute("DebugAddXp")
@@ -432,6 +486,24 @@ if RunService:IsStudio() then
 			for player in states do
 				Progression.addXp(player, amount)
 			end
+		end
+	end)
+	-- workspace:SetAttribute("DebugUpgrade", "charge,whirlwind") applique ces bonus à chaque
+	-- joueur, sans conditions (pour tester sorts et évolutions)
+	workspace:GetAttributeChangedSignal("DebugUpgrade"):Connect(function()
+		local list = workspace:GetAttribute("DebugUpgrade")
+		if type(list) ~= "string" or list == "" then
+			return
+		end
+		workspace:SetAttribute("DebugUpgrade", nil)
+		for player, state in states do
+			for _, id in string.split(list, ",") do
+				local upgrade = upgradesById[id]
+				if upgrade then
+					applyUpgrade(state, upgrade)
+				end
+			end
+			publish(player, state)
 		end
 	end)
 	workspace:GetAttributeChangedSignal("DebugChest"):Connect(function()

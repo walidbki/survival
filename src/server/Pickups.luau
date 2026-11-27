@@ -27,7 +27,7 @@ for index, name in cfg.Kinds do
 end
 Pickups.Kind = KIND
 
-type Pickup = { id: number, kind: number, position: Vector3, value: number, tier: number }
+type Pickup = { id: number, kind: number, position: Vector3, value: number, tier: number, born: number }
 
 export type Collector = { player: Player, position: Vector3, radius: number }
 
@@ -35,6 +35,7 @@ local items: { Pickup } = {}
 local gemCount = 0
 local bigGem: Pickup? = nil -- gemme qui reçoit l'XP quand il y en a trop au sol
 local nextId = 0
+local clock = 0 -- temps de partie du dernier update (sert à l'âge des gemmes)
 
 local spawns: { number } = {}
 local collects: { number } = {}
@@ -92,6 +93,7 @@ function Pickups.spawn(kindName: string, position: Vector3, value: number, scatt
 		position = Vector3.new(position.X, 0, position.Z),
 		value = value,
 		tier = 1,
+		born = clock,
 	}
 	if kind == KIND.gem then
 		gemCount += 1
@@ -133,21 +135,42 @@ local function vacuum(player: Player)
 	end
 end
 
--- Ramasse ce qui est à portée de chaque joueur
-function Pickups.update(collectors: { Collector })
+-- Joueur le plus proche d'une position
+local function nearest(collectors: { Collector }, position: Vector3): Player
+	local best, bestDist = collectors[1].player, math.huge
+	for _, c in collectors do
+		local d = (c.position - position).Magnitude
+		if d < bestDist then
+			best, bestDist = c.player, d
+		end
+	end
+	return best
+end
+
+-- Ramasse ce qui est à portée de chaque joueur.
+-- `now` : temps de partie (arrêté pendant les cartes) ; une gemme plus vieille que
+-- Config.Pickups.GemAutoCollect part d'elle-même vers le joueur le plus proche.
+function Pickups.update(collectors: { Collector }, now: number)
+	clock = now
 	if #collectors == 0 then
 		return
 	end
 	local touchRadius = cfg.TouchRadius
+	local autoCollect = cfg.GemAutoCollect or 0
 	for i = #items, 1, -1 do
 		local item = items[i]
 		local magnetic = item.kind == KIND.gem or item.kind == KIND.coin
+		local taken = false
 		for _, c in collectors do
 			local radius = if magnetic then c.radius else touchRadius
 			if (item.position - c.position).Magnitude <= radius then
 				collectAt(i, c.player)
+				taken = true
 				break
 			end
+		end
+		if not taken and autoCollect > 0 and item.kind == KIND.gem and now - item.born >= autoCollect then
+			collectAt(i, nearest(collectors, item.position))
 		end
 	end
 	while #vacuumQueue > 0 do
@@ -162,6 +185,7 @@ function Pickups.reset()
 	table.clear(vacuumQueue)
 	gemCount = 0
 	bigGem = nil
+	clock = 0
 	resetPending = true
 end
 

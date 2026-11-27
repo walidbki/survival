@@ -98,12 +98,44 @@ function Icons.ui(name: string, props: { [string]: any }?): GuiObject
 	return holder
 end
 
--- Icône d'un bonus / bonus de boutique : champ Icon ("ui:nom" ou clé d'IconCells), sinon l'Id
-function Icons.forUpgrade(upgrade: { Id: string, Icon: string? }, props: { [string]: any }?): GuiObject
+-- Icône d'un atlas de kit (Config.Assets.KitAtlases), ex. Icons.kit("knight", "charge").
+-- Atlas pas encore envoyé : pastille de la couleur donnée.
+function Icons.kit(atlasName: string, cellName: string, props: { [string]: any }?, color: Color3?): GuiObject
+	local atlas = assets.KitAtlases[atlasName]
+	local index = atlas and atlas.Cells[cellName]
+	if atlas and atlas.Image ~= "" and index then
+		local image = Instance.new("ImageLabel")
+		image.BackgroundTransparency = 1
+		image.Image = atlas.Image
+		image.ImageRectSize = Vector2.new(CELL, CELL)
+		image.ImageRectOffset = Vector2.new((index % 4) * CELL, math.floor(index / 4) * CELL)
+		image.ScaleType = Enum.ScaleType.Fit
+		setProps(image, props)
+		return image
+	end
+	if color then
+		PLACEHOLDER_COLORS[atlasName .. ":" .. cellName] = color
+	end
+	return Icons.ui(atlasName .. ":" .. cellName, props)
+end
+
+-- Icône d'après une clé : "ui:nom", "knight:nom" (atlas de kit) ou clé d'IconCells
+function Icons.forKey(key: string, props: { [string]: any }?, color: Color3?): GuiObject
+	local prefix, name = string.match(key, "^(%w+):(.+)$")
+	if prefix == "ui" then
+		return Icons.ui(name :: string, props)
+	elseif prefix and assets.KitAtlases[prefix] then
+		return Icons.kit(prefix, name :: string, props, color)
+	end
+	return Icons.create(if assets.IconCells[key] then key else "levelUp", props)
+end
+
+-- Icône d'un bonus / bonus de boutique : champ Icon ("ui:nom", "knight:nom" ou clé d'IconCells),
+-- sinon l'Id
+function Icons.forUpgrade(upgrade: { Id: string, Icon: string?, Color: Color3? }, props: { [string]: any }?): GuiObject
 	local key = upgrade.Icon or upgrade.Id
-	local uiName = string.match(key, "^ui:(.+)$")
-	if uiName then
-		return Icons.ui(uiName, props)
+	if string.find(key, ":", 1, true) then
+		return Icons.forKey(key, props, upgrade.Color)
 	end
 	return Icons.create(if assets.IconCells[key] then key else upgrade.Id, props)
 end
