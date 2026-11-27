@@ -138,6 +138,14 @@ Réglages dans `src/shared/Config.luau` (`Run`, `Pickups`, `Shop`, `Player`, `Up
     noter les cibles d'abord, frapper ensuite. Idem dans les rappels `onKill` (différer).
   - Icônes des kits : `Config.Assets.KitAtlases` (vides = pastilles de couleur), clé
     `Icon = "knight:charge"`.
+- **Esquive** commune (`Config.Dodge`, `Dodge.client.luau`) : Espace / bouton B / bouton en
+  bas à droite. `KitCast("dodge", direction)` → le serveur valide la recharge (attribut
+  `DodgeReadyAt`), rend invulnérable un instant et renvoie `KitFx("dodge", …)` ; le client
+  fait le déplacement. Icône : `Config.Assets.DodgeIcon` (vide = pastille).
+- **Chiffres de dégâts** (`Config.DamageNumbers`, `DamageNumbers.luau`, client seulement) :
+  le serveur ajoute au message d'état les dégâts du tick (paires id, montant, au plus
+  `MaxPerTick`, les plus gros d'abord). Réserve fixe d'étiquettes recyclées, coups sur le même
+  ennemi additionnés, surplus ignoré : coût borné quel que soit le nombre d'ennemis.
 - **Vie** (`Progression.luau`) : PV, invulnérabilité courte après un coup, régénération,
   résurrection (bonus de boutique). Les slimes infligent `Variant.Damage` × `Run.damageMult()`.
 - **Objets au sol** (`Pickups.luau` → `PickupVisuals.client.luau`) : gemmes d'XP (l'XP ne vient

@@ -19,6 +19,7 @@ local initStart = os.clock()
 local Config = require(ReplicatedStorage.Shared.Config)
 local EnemyProtocol = require(ReplicatedStorage.Shared.EnemyProtocol)
 local EnemyVfx = require(script.Parent.EnemyVfx)
+local DamageNumbers = require(script.Parent.DamageNumbers)
 
 local enemyCfg = Config.Enemy
 local lodCfg = Config.EnemyLod
@@ -405,7 +406,8 @@ Trace.connect(stateRemote.OnClientEvent, "Ennemis stateRemote",
 		hitIds: { number },
 		deathIds: { number },
 		attacks: { number },
-		ignites: { number }?
+		ignites: { number }?,
+		damages: { number }?
 	)
 		if tick <= latestTick then
 			return -- état périmé
@@ -413,6 +415,14 @@ Trace.connect(stateRemote.OnClientEvent, "Ennemis stateRemote",
 		latestTick = tick
 		latestArrival = os.clock()
 		local t = tick * TICK
+
+		-- Chiffres de dégâts (paires id, montant) : avant les morts, tant que l'ennemi tué
+		-- a encore sa position affichée
+		if damages then
+			for i = 1, #damages, 2 do
+				DamageNumbers.push(damages[i], damages[i + 1])
+			end
+		end
 
 		-- Morts d'abord : l'ennemi a déjà disparu de l'état
 		for _, id in deathIds do

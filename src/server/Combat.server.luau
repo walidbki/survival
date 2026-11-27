@@ -126,6 +126,11 @@ end
 
 -- Événements du tick en cours, envoyés avec l'état puis vidés
 local hitIds: { number } = {}
+-- Dégâts du tick par ennemi (id -> somme), envoyés aux clients pour les chiffres de dégâts
+local damageById: { [number]: number } = {}
+local damageIds: { number } = {}
+local damages: { number } = {} -- paires id, montant
+local damageNumbersCfg = Config.DamageNumbers
 local deathIds: { number } = {}
 local attacks: { number } = {} -- paires (id ennemi, userId visé)
 local ignites: { number } = {} -- paires (id ennemi, durée de brûlure en dixièmes de s)
@@ -411,6 +416,9 @@ local function damageEnemy(enemy: Enemy, amount: number, silent: boolean?, sourc
 	end
 	amount *= enemy.damageTaken * wardenReduction(enemy)
 	enemy.health -= amount
+	if damageNumbersCfg.Enabled then
+		damageById[enemy.id] = (damageById[enemy.id] or 0) + amount
+	end
 	if enemy.health > 0 then
 		if not silent then
 			table.insert(hitIds, enemy.id)
@@ -913,12 +921,38 @@ local kitContext = {
 KnightKit.init(kitContext)
 RangerKit.init(kitContext)
 
+-- Esquive commune (Config.Dodge) : recharge validée ici, invulnérabilité courte ; le client
+-- du joueur fait le déplacement à la réception de l'effet « dodge »
+local dodgeCfg = Config.Dodge
+local function castDodge(player: Player, vector: Vector3?)
+	local root = getRoot(player)
+	if not vector or not root or not canCast(player) then
+		return
+	end
+	local dir = flat(vector)
+	if dir.Magnitude < 1e-3 or dir.Magnitude ~= dir.Magnitude then
+		return
+	end
+	local serverNow = workspace:GetServerTimeNow()
+	local readyAt = player:GetAttribute("DodgeReadyAt")
+	if type(readyAt) == "number" and serverNow < readyAt - 0.1 then
+		return
+	end
+	player:SetAttribute("DodgeReadyAt", serverNow + dodgeCfg.Cooldown)
+	Progression.setInvulnerable(player, dodgeCfg.Invulnerable)
+	kitFxRemote:FireAllClients("dodge", player.UserId, flat(root.Position), dir.Unit, dodgeCfg.Distance, dodgeCfg.Duration)
+end
+
 -- Sorts des kits : (nom, vecteur) ; chaque kit valide ce qui le concerne
 kitCastRemote.OnServerEvent:Connect(function(player: Player, spell: unknown, vector: unknown)
 	if type(spell) ~= "string" then
 		return
 	end
 	local v = if typeof(vector) == "Vector3" then vector :: Vector3 else nil
+	if spell == "dodge" then
+		castDodge(player, v)
+		return
+	end
 	Trace.mark(player.Name .. " lance " .. spell)
 	if not KnightKit.cast(player, spell, v) then
 		RangerKit.cast(player, spell, v)
@@ -1444,7 +1478,26 @@ local function broadcast()
 
 	-- Le numéro de tick sert d'horloge au client pour interpoler régulièrement
 	tickCount += 1
-	stateRemote:FireAllClients(tickCount, state, hitIds, deathIds, attacks, ignites)
+
+	-- Chiffres de dégâts : au plus MaxPerTick ennemis par tick, les plus gros montants d'abord
+	table.clear(damageIds)
+	table.clear(damages)
+	for id in damageById do
+		table.insert(damageIds, id)
+	end
+	if #damageIds > damageNumbersCfg.MaxPerTick then
+		table.sort(damageIds, function(a, b)
+			return damageById[a] > damageById[b]
+		end)
+	end
+	for i = 1, math.min(#damageIds, damageNumbersCfg.MaxPerTick) do
+		local id = damageIds[i]
+		table.insert(damages, id)
+		table.insert(damages, math.max(1, math.round(damageById[id])))
+	end
+	table.clear(damageById)
+
+	stateRemote:FireAllClients(tickCount, state, hitIds, deathIds, attacks, ignites, damages)
 
 	table.clear(hitIds)
 	table.clear(deathIds)
@@ -1477,6 +1530,7 @@ Run.onReset(function()
 	table.clear(meteors)
 	table.clear(phoenixes)
 	table.clear(hitIds)
+	table.clear(damageById)
 	table.clear(attacks)
 	table.clear(ignites)
 	KnightKit.reset()

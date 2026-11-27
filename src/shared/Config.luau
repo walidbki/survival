@@ -24,6 +24,9 @@ Config.Assets = {
 		skull = 8, coins = 9, time = 10, trophy = 11,
 		chest = 12, heal = 13, gift = 14, shop = 15,
 	},
+	-- Icône du bouton d'esquive (assets/vfx/ui/dodge.png, 256x256). Vide tant que l'image
+	-- n'est pas envoyée : le bouton affiche une pastille de couleur.
+	DodgeIcon = "",
 	-- Portraits des personnages (assets/vfx/ui/portraits.png, 1536x512 : 3 cases de 512 px,
 	-- tools/prepare_ui_fx.py characters). Vide tant que l'image n'est pas envoyée : l'écran de
 	-- choix affiche alors une pastille de couleur.
@@ -294,6 +297,31 @@ Config.Player = {
 	ReviveHealth = 0.5, -- part des PV max rendus par une résurrection
 	ReviveBlastRadius = 30, -- les slimes autour sont soufflés à la résurrection (studs)
 	ReviveInvulnerability = 2,
+}
+
+-- Esquive : commune à tous les personnages (Espace / bouton en bas à droite). Roulade dans
+-- la direction du déplacement, invulnérable pendant Invulnerable s. Le client fait le
+-- déplacement (Dodge.client.luau), le serveur valide la recharge (Combat.server.luau).
+Config.Dodge = {
+	Distance = 13, -- studs
+	Duration = 0.2, -- secondes
+	Cooldown = 3,
+	Invulnerable = 0.35,
+}
+
+-- Chiffres de dégâts (DamageNumbers.luau, côté client seulement). Coût borné : le serveur
+-- envoie au plus MaxPerTick montants par tick (les plus gros), le client recycle MaxLabels
+-- étiquettes (MaxLabelsTouch sur écran tactile) et ignore le reste. Les coups sur un même
+-- ennemi en moins de Merge s s'additionnent dans le même chiffre.
+Config.DamageNumbers = {
+	Enabled = true,
+	MaxPerTick = 12,
+	MaxLabels = 24,
+	MaxLabelsTouch = 14,
+	Merge = 0.45,
+	Life = 0.7, -- secondes à l'écran
+	Rise = 3.5, -- studs montés pendant Life
+	BigRatio = 2.2, -- « gros coup » (jaune, plus grand) : montant ≥ BigRatio × moyenne récente
 }
 
 -- Sort Météorite : le joueur choisit un point de la carte, la météorite y tombe et frappe en zone

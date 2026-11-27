@@ -30,6 +30,7 @@ local PLACEHOLDER_COLORS: { [string]: Color3 } = {
 	heal = Color3.fromRGB(120, 240, 140),
 	gift = Color3.fromRGB(240, 90, 160),
 	shop = Color3.fromRGB(255, 180, 60),
+	dodge = Color3.fromRGB(120, 220, 255),
 	-- Atlas meta (Config.Assets.KitAtlases.meta) tant qu'il n'est pas envoyé
 	["meta:reroll"] = Color3.fromRGB(120, 180, 255),
 	["meta:banish"] = Color3.fromRGB(240, 90, 90),
