@@ -1,21 +1,19 @@
 --!strict
 -- Modèles 3D des personnages jouables (à la place de l'avatar Roblox du joueur).
 --
--- Un personnage de Config.Characters avec un champ Model = { AssetId, Rig, GlowColor } :
---   - AssetId : modèle Roblox envoyé depuis Blender (tools/blender/export_character.py),
---     des MeshParts nommées comme les pièces R15 (Head, UpperTorso, LeftUpperArm…) + armes
---     + pièces "<Pièce>Glow" (parties lumineuses, passées en Neon ici) ;
---   - Rig : nom du JSON de ReplicatedStorage.Shared (ex. KnightRig) écrit par le même export :
---     centres des pièces, articulations, HumanoidRootPart, HipHeight (coordonnées du perso :
---     sol à Y = 0, -Z devant, 1 unité Blender = 1 stud).
+-- Un personnage de Config.Characters avec Model = { AssetId, Rig, Anims } :
+--   - AssetId : modèle envoyé depuis Blender (tools/blender/export_skinned_character.py) : un
+--     corps skinné (MeshPart "Body"), des armes ("Sword", "Shield") et la "RootPart" de
+--     l'import qui porte les os (Bone). L'import relie chaque MeshPart à la RootPart (Motor6D) ;
+--     modèle d'un seul mesh (Rôdeur, export_archer.py) : les os sont dans ce MeshPart même ;
+--   - Rig : JSON de ReplicatedStorage.Shared (ex. KnightRig) : HumanoidRootPart, HipHeight,
+--     positions des os (coordonnées du perso : sol à Y = 0, -Z devant) ;
+--   - Anims : JSON des animations, jouées par CharacterAnimator.client.luau (os + armes).
 --
--- Au démarrage, le modèle est chargé (InsertService) et monté en rig R15 : Humanoid,
--- HumanoidRootPart (seule pièce qui collisionne), Motor6D aux articulations. Les animations
--- par défaut de Roblox (script Animate) le font marcher.
--- Quand l'attribut joueur "Character" (Progression) désigne un personnage qui a un modèle,
--- le personnage du joueur est remplacé par une copie ; sinon il garde son avatar.
--- L'import peut tourner le modèle : on retrouve son orientation avec deux repères
--- (main droite - main gauche, tête - bassin) comparés au JSON.
+-- Au démarrage, le modèle est chargé (InsertService) et monté : HumanoidRootPart (seule pièce
+-- qui collisionne) + "SkinRoot" (porte les os) soudée dessus + Humanoid. Quand l'attribut joueur
+-- "Character" (Progression) désigne un personnage qui a un modèle, le personnage du joueur est
+-- remplacé par une copie ; sinon il garde son avatar.
 
 local InsertService = game:GetService("InsertService")
 local Players = game:GetService("Players")
@@ -26,11 +24,9 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Trace = require(ReplicatedStorage.Shared.Trace)
 
 type RigData = {
-	Parts: { [string]: { Center: { number } } },
-	Glow: { [string]: string },
 	Root: { Center: { number }, Size: { number } },
 	HipHeight: number,
-	Joints: { { Name: string, Part0: string, Part1: string, Pos: { number } } },
+	Bones: { [string]: { number } },
 }
 
 local folder = Instance.new("Folder")
@@ -44,117 +40,74 @@ local function vec(t: { number }): Vector3
 	return Vector3.new(t[1], t[2], t[3])
 end
 
--- Repère orthonormé à partir de deux directions (a = droite, b ≈ haut)
-local function frame(a: Vector3, b: Vector3): CFrame
-	local x = a.Unit
-	local z = x:Cross(b).Unit
-	local y = z:Cross(x)
-	return CFrame.fromMatrix(Vector3.zero, x, y, z)
-end
-
-local function build(id: string, model: { AssetId: number, Rig: string, GlowColor: Color3? }): Model?
-	local rig = require(ReplicatedStorage.Shared:WaitForChild(model.Rig)) :: any
-	local data = rig :: RigData
+local function build(id: string, model: { AssetId: number, Rig: string }): Model?
+	local data = require(ReplicatedStorage.Shared:WaitForChild(model.Rig)) :: any
+	local rig = data :: RigData
 	local ok, asset = pcall(InsertService.LoadAsset, InsertService, model.AssetId)
 	if not ok then
 		warn(string.format("[CharacterRigs] %s : modèle %d non chargé (%s)", id, model.AssetId, tostring(asset)))
 		return nil
 	end
-	local meshes: { [string]: BasePart } = {}
+	local skinRoot: BasePart? = nil
+	local meshes: { BasePart } = {}
 	for _, d in (asset :: Instance):GetDescendants() do
-		if d:IsA("BasePart") and data.Parts[d.Name] then
-			meshes[d.Name] = d
+		if d:IsA("BasePart") then
+			if d:FindFirstChildWhichIsA("Bone") then
+				skinRoot = d
+			elseif d:IsA("MeshPart") then
+				table.insert(meshes, d)
+			end
 		end
 	end
-	for name in data.Parts do
-		if not meshes[name] then
-			warn(string.format("[CharacterRigs] %s : pièce %s absente du modèle %d", id, name, model.AssetId))
-			return nil
-		end
+	-- Un seul mesh skinné (Rôdeur) : l'import met les os directement dans ce MeshPart, qui sert
+	-- alors à la fois de SkinRoot et de corps visible
+	local single = skinRoot ~= nil and #meshes == 0 and skinRoot:IsA("MeshPart")
+	if not skinRoot or (#meshes == 0 and not single) then
+		warn(string.format("[CharacterRigs] %s : modèle %d sans os ou sans mesh", id, model.AssetId))
+		return nil
 	end
-
-	-- Orientation et échelle du modèle importé, comparées au JSON
-	local function center(name: string): Vector3
-		return vec(data.Parts[name].Center)
-	end
-	local aJson = center("RightHand") - center("LeftHand")
-	local bJson = center("Head") - center("LowerTorso")
-	local aAsset = meshes.RightHand.Position - meshes.LeftHand.Position
-	local bAsset = meshes.Head.Position - meshes.LowerTorso.Position
-	local scale = aJson.Magnitude / aAsset.Magnitude
-	if math.abs(scale - 1) > 0.03 then
-		warn(string.format("[CharacterRigs] %s : modèle importé à l'échelle %.3f", id, 1 / scale))
-	end
-	local rotation = frame(aJson, bJson) * frame(aAsset, bAsset):Inverse()
-	local anchor = meshes.LowerTorso.Position
-	local function place(cf: CFrame): CFrame
-		local rel = cf - anchor
-		local rotated = rotation * CFrame.new(rel.Position * scale) * (rel - rel.Position)
-		return CFrame.new(center("LowerTorso")) * rotated
-	end
+	local root0 = skinRoot :: BasePart
 
 	local character = Instance.new("Model")
 	character.Name = id
 
-	local root = Instance.new("Part")
-	root.Name = "HumanoidRootPart"
-	root.Size = vec(data.Root.Size)
-	root.CFrame = CFrame.new(vec(data.Root.Center))
-	root.Transparency = 1
-	root.CanCollide = true
-	root.Parent = character
-	character.PrimaryPart = root
+	local hrp = Instance.new("Part")
+	hrp.Name = "HumanoidRootPart"
+	hrp.Size = vec(rig.Root.Size)
+	hrp.CFrame = CFrame.new(vec(rig.Root.Center))
+	hrp.Transparency = 1
+	hrp.CanCollide = true
+	hrp.Parent = character
+	character.PrimaryPart = hrp
 
-	local parts: { [string]: BasePart } = { HumanoidRootPart = root }
-	for name, mesh in meshes do
-		if math.abs(scale - 1) > 0.001 then
-			mesh.Size *= scale
-		end
-		mesh.CFrame = place(mesh.CFrame)
-		mesh.Anchored = false
-		mesh.CanCollide = false
-		mesh.CanQuery = false
-		mesh.CanTouch = false
-		mesh.Massless = true
-		if data.Glow[name] then
-			for _, child in mesh:GetChildren() do
-				if child:IsA("SurfaceAppearance") then
-					child:Destroy()
-				end
-			end
-			if mesh:IsA("MeshPart") then
-				mesh.TextureID = ""
-			end
-			mesh.Material = Enum.Material.Neon
-			mesh.Color = model.GlowColor or Color3.fromRGB(255, 90, 30)
-			mesh.CastShadow = false
-		end
-		mesh.Parent = character
-		parts[name] = mesh
+	-- L'os nommé comme la pièce racine prêterait à confusion (FindFirstChild récursifs)
+	local rootBone = root0:FindFirstChild("HumanoidRootPart", true)
+	if rootBone then
+		rootBone.Name = "RootBone"
 	end
-	asset:Destroy()
-
-	for _, joint in data.Joints do
-		local part0, part1 = parts[joint.Part0], parts[joint.Part1]
-		local at = CFrame.new(vec(joint.Pos))
-		local motor = Instance.new("Motor6D")
-		motor.Name = joint.Name
-		motor.Part0 = part0
-		motor.Part1 = part1
-		motor.C0 = part0.CFrame:Inverse() * at
-		motor.C1 = part1.CFrame:Inverse() * at
-		motor.Parent = part1
+	root0.Name = "SkinRoot"
+	for _, part in { root0, table.unpack(meshes) } do
+		part.Anchored = false
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+		part.Massless = true
+		part.Parent = character
 	end
-	for glowName, parentName in data.Glow do
-		local weld = Instance.new("WeldConstraint")
-		weld.Part0 = parts[parentName]
-		weld.Part1 = parts[glowName]
-		weld.Parent = parts[glowName]
+	if not single then
+		root0.Transparency = 1
 	end
+	local joint = Instance.new("Motor6D")
+	joint.Name = "SkinRootJoint"
+	joint.Part0 = hrp
+	joint.Part1 = root0
+	joint.C0 = hrp.CFrame:Inverse() * root0.CFrame
+	joint.Parent = root0
+	asset:Destroy() -- AnimationController, InitialPoses… de l'import
 
 	local humanoid = Instance.new("Humanoid")
 	humanoid.RigType = Enum.HumanoidRigType.R15
-	humanoid.HipHeight = data.HipHeight
+	humanoid.HipHeight = rig.HipHeight
 	humanoid.AutomaticScalingEnabled = false
 	humanoid.BreakJointsOnDeath = false
 	humanoid.Parent = character
@@ -186,13 +139,14 @@ local function ensure(player: Player)
 		busy[player] = nil
 		return
 	end
-	-- Les scripts du personnage (Animate, StarterCharacterScripts) arrivent avec lui
+	-- Les scripts du personnage (StarterCharacterScripts) arrivent avec lui ; pas Animate :
+	-- ces personnages ont leurs propres animations (CharacterAnimator.client.luau).
 	current:WaitForChild("Animate", 5)
 	local new = templates[rigId]:Clone()
 	new.Name = player.Name
 	new:SetAttribute("RigId", rigId)
 	for _, child in current:GetChildren() do
-		if child:IsA("LuaSourceContainer") then
+		if child:IsA("LuaSourceContainer") and child.Name ~= "Animate" then
 			child:Clone().Parent = new
 		end
 	end

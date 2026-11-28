@@ -141,11 +141,11 @@ Config.Characters = {
 		Stats = { FireballCount = 0, MaxHealth = 160, MoveSpeed = 14, Armor = 2 },
 		StatsMult = { PickupRadius = 0.75 },
 		-- Modèle 3D à la place de l'avatar (CharacterRigs.server.luau). Source :
-		-- assets/vfx/characters/knight (tools/blender/build_knight.py puis export_character.py).
-		-- Envoyé depuis assets/vfx/Knight.glb (palette : images 81743784916555 couleur,
-		-- 130132113785518 métal, 88365083299462 rugosité, créées par l'import).
+		-- modèles Tripo de assets/knight, skinnés par tools/blender/rig_knight.py, animés par
+		-- knight_anims.py, exportés par export_skinned_character.py vers assets/vfx/KnightSkinned.glb
+		-- (+ KnightRig.json, KnightAnims.json joué par CharacterAnimator.client.luau).
 		-- AssetId = 0 : le joueur garde son avatar.
-		Model = { AssetId = 121866864780859, Rig = "KnightRig", GlowColor = Color3.fromRGB(255, 90, 30) },
+		Model = { AssetId = 76036497534257, Rig = "KnightRig", Anims = "KnightAnims" },
 	},
 	{
 		Id = "ranger",
@@ -156,6 +156,11 @@ Config.Characters = {
 		Ready = true,
 		Stats = { FireballCount = 0, MaxHealth = 80, MoveSpeed = 19, CritChance = 0.1 },
 		StatsMult = { PickupRadius = 1.25 },
+		-- Modèle 3D : modèle Tripo de assets/archer (un seul mesh, arc et carquois compris), skinné
+		-- par tools/blender/rig_archer.py, animé par archer_anims.py (Idle, Run, Shoot en courant,
+		-- Mark, Trap, Dodge), exporté par export_archer.py vers assets/vfx/ArcherSkinned.glb
+		-- (+ ArcherRig.json, ArcherAnims.json joué par CharacterAnimator.client.luau).
+		Model = { AssetId = 80484420531902, Rig = "ArcherRig", Anims = "ArcherAnims" },
 	},
 }
 Config.DefaultCharacter = "mage"
@@ -448,7 +453,7 @@ Config.Run = {
 	-- ramassées, bouton « Prêt »). Les cartes de niveau s'ouvrent dès le passage de niveau.
 	-- (Le temps de partie reste compté en interne : gemmes, événements… mais n'est plus affiché.)
 	WaveCount = 10,
-	BreakDuration = 15,
+	BreakDuration = 25, -- le temps de passer chez le marchand (« Prêt » l'abrège)
 	-- Survivants après les apparitions : plus rapides, et flèches au bord de l'écran sous ArrowsBelow
 	Rush = { SpeedMult = 1.35, ArrowsBelow = 10 },
 	-- PV des slimes × (1 + HealthGrowthPerWave × v + HealthGrowthSquared × v²), v = vague − 1 :
@@ -476,11 +481,33 @@ Config.Run = {
 	},
 	-- Horde : cercle de slimes autour du joueur, à mi-vague (HordeAt = part des slimes apparus)
 	Horde = { HordeAt = 0.5, Count = 24, CountPerWave = 5, Radius = 42 },
-	-- Pièces gagnées en fin de partie, en plus de celles ramassées
+	-- Pièces gagnées en plus de celles ramassées. La prime de vague est versée à la pause
+	-- (dépensable chez le marchand, Config.Merchant) ; le reste en fin de partie.
 	CoinsPerWave = 15, -- par vague terminée
 	KillsPerCoin = 25,
 	VictoryBonus = 250,
 }
+
+-- Marchand de pause (Merchant.luau / MerchantUI.client.luau) : pendant la pause entre deux
+-- vagues, le joueur dépense les pièces de la partie (RunCoins) contre des objets au prix
+-- affiché. Rien d'aléatoire : même étal à chaque pause. Les pièces dépensées ne sont plus
+-- gagnées en fin de partie. Objet = même format qu'un bonus (Stat, Add / Mult), ou
+-- Heal = part des PV max rendus. Max = achats par partie.
+Config.Merchant = {
+	Items = {
+		{ Id = "potion", Icon = "ui:heal", Title = "Potion", Description = "Rend 50 % des PV", Heal = 0.5, Cost = 8, Growth = 1.25, Max = 20 },
+		{ Id = "heart", Icon = "ui:vitality", Title = "Cœur", Description = "+15 PV max", Stat = "MaxHealth", Add = 15, Cost = 12, Growth = 1.5, Max = 5 },
+		{ Id = "whetstone", Icon = "damage", Title = "Pierre à aiguiser", Description = "+8 % de dégâts", Stat = "DamageMult", Mult = 1.08, Cost = 18, Growth = 1.5, Max = 5 },
+		{ Id = "boots", Icon = "speed", Title = "Bottes", Description = "+5 % de vitesse", Stat = "MoveSpeed", Mult = 1.05, Cost = 12, Growth = 1.5, Max = 4 },
+		{ Id = "lodestone", Icon = "ui:magnet", Title = "Aimant", Description = "Ramasse 20 % plus loin", Stat = "PickupRadius", Mult = 1.2, Cost = 10, Growth = 1.5, Max = 3 },
+		{ Id = "feather", Icon = "ui:revival", Title = "Plume de phénix", Description = "+1 résurrection", Stat = "Revives", Add = 1, Cost = 60, Growth = 1, Max = 1 },
+	},
+}
+
+-- Prix du prochain achat : Cost × Growth^(achats déjà faits dans la partie)
+function Config.merchantPrice(item, bought: number): number
+	return math.floor(item.Cost * (item.Growth or 1) ^ bought)
+end
 
 -- Objets au sol : gemmes d'XP, pièces, soin, aimant, coffre (Pickups.luau / PickupVisuals.client.luau)
 Config.Pickups = {

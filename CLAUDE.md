@@ -118,15 +118,49 @@ Réglages dans `src/shared/Config.luau` (`Run`, `Pickups`, `Shop`, `Player`, `Up
   remote `ChooseCharacter`), dernier choix gardé dans le profil. Stats de départ par perso ;
   bonus de niveau / boutique avec `Character = "id"` réservés à ce perso, sans = communs.
   `Ready = false` = carte « Bientôt ».
-  - **Modèles 3D à la place de l'avatar** (`CharacterRigs.server.luau`) : champ `Model = { AssetId, Rig,
-    GlowColor }` d'un personnage. Modèle construit par script dans Blender
-    (`tools/blender/build_<perso>.py`, source `assets/vfx/characters/<perso>/`), exporté par
-    `tools/blender/export_character.py` : GLB dans `assets/vfx/` (seul dossier d'upload autorisé
-    dans Studio), texture palette (une case par matière), pièces nommées R15, parties `<Pièce>Glow`
-    passées en Neon, et JSON de rig `src/shared/<Perso>Rig.json` (articulations, HumanoidRootPart,
-    HipHeight). Le serveur charge le modèle (InsertService), monte le rig R15 (Motor6D) et remplace
-    le personnage du joueur ; les animations Roblox par défaut s'appliquent. Sans `Model` : avatar.
-    Après un changement du modèle : relancer build + export, renvoyer le GLB, changer `AssetId`.
+  - **Modèles 3D à la place de l'avatar** (`CharacterRigs.server.luau`) : champ
+    `Model = { AssetId, Rig, Anims }` d'un personnage. Sans `Model` : avatar Roblox.
+    **Mesh skinné** (un seul corps + squelette, pas de pièces R15 découpées) : le serveur charge le
+    modèle (InsertService), garde la `RootPart` de l'import (renommée `SkinRoot`, porte les `Bone`)
+    soudée à un HumanoidRootPart + Humanoid, et remplace le personnage du joueur (sans `Animate`).
+    GLB dans `assets/vfx/` (seul dossier d'upload autorisé dans Studio).
+  - **Chevalier** : modèles Tripo `assets/knight/{body,shield,sword}` (FBX + textures).
+    `tools/blender/rig_knight.py` : import, 5 studs, squelette R15 (hanches sous la ceinture,
+    genoux aux genouillères), poids par zone (cape / pan de tunique sur le bassin), T-pose →
+    bras baissés, main gauche supprimée (cachée par le bouclier), épée / bouclier sur les os
+    `SwordGrip` / `ShieldGrip`. Chaîne en une commande, en tâche de fond (chemins absolus) :
+    `blender -b --factory-startup --python tools/blender/rig_knight.py --python
+    tools/blender/knight_anims.py --python tools/blender/export_skinned_character.py --
+    <assets/vfx/KnightSkinned.glb> <src/shared/KnightRig.json> <src/shared/KnightAnims.json>`,
+    puis renvoyer le GLB et changer `AssetId`. L'import Roblox ne garde pas les os de prise :
+    l'épée / le bouclier suivent la main / l'avant-bras par calcul (Motor6D.Transform).
+    Ancien chevalier procédural : `build_knight.py` + `export_character.py` (asset 121866864780859).
+  - **Animations maison** (`Model.Anims = "KnightAnims"`) : dict `ANIMS` de `knight_anims.py`
+    (angles en degrés dans le repère Blender : conventions en tête du fichier). Lecture
+    identique dans Blender et dans le jeu (`CharacterAnimator.client.luau`) : Catmull-Rom entre
+    les clés, Idle / Run selon la vitesse, action par-dessus déclenchée par `KitFx` (cleave →
+    Cleave, charge → Charge, shock / fissure → Slam, shield / fortress → Shield, dodge → Dodge),
+    sur le haut du corps (`Layer = "upper"` : frappe en courant) ou tout le corps, bouclier
+    toujours droit face à l'avant. Chaque client anime tout le monde (Bone.Transform).
+    Changer une anim : éditer `ANIMS`, relancer `knight_anims.py` dans Blender (aperçu, panneau
+    « Chevalier » = `knight_anim_panel.py`) puis la chaîne d'export (seul le JSON change : pas de
+    renvoi du GLB si le modèle n'a pas bougé). Pieds au sol : vérifier le point le plus bas.
+  - **Rôdeur** (asset 80484420531902) : modèle Tripo `assets/archer` (UN seul mesh : arc, corde,
+    carquois et cape compris). **Ne pas le découper** (refusé par l'utilisateur) : skinné par
+    `tools/blender/rig_archer.py` (17 os : R15 + `Cape`). Arc rigide sur `LeftHand` (orienté par
+    `LeftWrist`), corde repérée par sa couleur beige ; carquois rigide sur `UpperTorso`. Tripo a
+    fusionné des objets distincts (bout de l'arc / botte, carquois / capuche) : le mesh est séparé
+    (sommets dupliqués) SEULEMENT le long de ces coutures, sinon ces faces s'étirent.
+    Animations : `archer_anims.py` (Idle, Run, Shoot, Mark, Trap, Dodge ; tir par cinématique
+    inverse `draw()`), aperçu à boutons (onglet « Rodeur ») : `archer_preview.py` →
+    `assets/vfx/characters/archer/ArcherTripo.blend`. Export (en tâche de fond, chemins absolus) :
+    `blender -b --factory-startup --python tools/blender/rig_archer.py --python
+    tools/blender/export_archer.py -- <assets/vfx/ArcherSkinned.glb> <src/shared/ArcherRig.json>
+    <src/shared/ArcherAnims.json>` (clés échantillonnées à 30 images/s depuis Blender). Avec un
+    seul mesh, l'import Roblox met les os DANS ce MeshPart : `CharacterRigs` le prend comme
+    `SkinRoot` visible. KitFx : arrows → Shoot (haut du corps : tir en courant ; relancé à chaque
+    flèche sans fondu, accéléré selon la stat `ArrowCooldown`, ne coupe pas une autre action),
+    markCast (envoyé par `RangerKit` au lancer) → Mark, trapPlace → Trap, dodge → Dodge.
   `DamageMult` multiplie tous les dégâts (bonus de boutique Puissance).
   - Kits : `KnightKit.luau` (Balayage, Charge, Bouclier épineux) et `RangerKit.luau`
     (flèches vers l'ennemi le plus proche, Pièges, Marque), appelés par `Combat.server.luau` avec un contexte
@@ -138,6 +172,12 @@ Réglages dans `src/shared/Config.luau` (`Run`, `Pickups`, `Shop`, `Player`, `Up
     noter les cibles d'abord, frapper ensuite. Idem dans les rappels `onKill` (différer).
   - Icônes des kits : `Config.Assets.KitAtlases` (vides = pastilles de couleur), clé
     `Icon = "knight:charge"`.
+- **Marchand de pause** (`Config.Merchant`, `Merchant.luau`, `MerchantUI.client.luau`) :
+  pendant la phase `break`, étal au-dessus du bouton « Prêt ». Objets à prix fixe payés avec
+  les pièces de la partie (`RunCoins`, `Run.spendCoins`), jamais d'aléatoire. La prime de
+  vague (`CoinsPerWave`) est versée à chaque pause (plus en fin de partie) ; les pièces
+  dépensées ne vont pas au profil. Remote `MerchantBuy(id)`, attribut `MerchantCounts`.
+  Objet = format d'un bonus (`Progression.applyBonus`) ou `Heal`.
 - **Esquive** commune (`Config.Dodge`, `Dodge.client.luau`) : Espace / bouton B / bouton en
   bas à droite. `KitCast("dodge", direction)` → le serveur valide la recharge (attribut
   `DodgeReadyAt`), rend invulnérable un instant et renvoie `KitFx("dodge", …)` ; le client

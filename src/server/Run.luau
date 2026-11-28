@@ -54,6 +54,7 @@ local phaseStart = 0 -- temps de partie au début de la phase
 local phaseLength = 0 -- durée affichée de la phase (0 = jusqu'à ce que les survivants soient tués)
 local publishedLeft = -1
 local wavesCleared = 0
+local wavesPaid = 0 -- vagues dont la prime (CoinsPerWave) a déjà été versée à la pause
 local readyRequested = false
 
 workspace:SetAttribute("RunState", "playing")
@@ -95,6 +96,16 @@ end
 -- Passer en pause compte la vague comme terminée.
 function Run.setPhase(newPhase: string, newWave: number, length: number)
 	if newPhase == "break" and newWave > 0 then
+		if newWave > wavesCleared then
+			-- Prime de vague versée tout de suite : à dépenser chez le marchand de pause,
+			-- ou à garder (elle compte alors dans les pièces de fin de partie)
+			wavesPaid += 1
+			for _, player in Players:GetPlayers() do
+				if Progression.isAlive(player) then
+					Run.addCoins(player, runCfg.CoinsPerWave * RunMods.coinMultiplier())
+				end
+			end
+		end
 		wavesCleared = math.max(wavesCleared, newWave)
 	end
 	phase = newPhase
@@ -189,6 +200,17 @@ function Run.addCoins(player: Player, amount: number)
 	player:SetAttribute("RunCoins", math.floor(coins))
 end
 
+-- Dépense des pièces de la partie (marchand de pause). Faux s'il n'y en a pas assez.
+function Run.spendCoins(player: Player, amount: number): boolean
+	local coins = runCoins[player] or 0
+	if amount <= 0 or math.floor(coins) < amount then
+		return false
+	end
+	runCoins[player] = coins - amount
+	player:SetAttribute("RunCoins", math.floor(coins - amount))
+	return true
+end
+
 function Run.announce(text: string, kind: string)
 	Trace.mark("annonce : " .. text)
 	announceRemote:FireAllClients(text, kind)
@@ -201,7 +223,7 @@ local function settle(player: Player, victory: boolean)
 	local picked = math.floor(runCoins[player] or 0)
 	local cleared = if victory then math.max(wavesCleared, runCfg.WaveCount) else wavesCleared
 	local bonus = math.floor(
-		(cleared * runCfg.CoinsPerWave + math.floor(kills / runCfg.KillsPerCoin) + (if victory then runCfg.VictoryBonus else 0))
+		(math.max(cleared - wavesPaid, 0) * runCfg.CoinsPerWave + math.floor(kills / runCfg.KillsPerCoin) + (if victory then runCfg.VictoryBonus else 0))
 			* mult
 	)
 	local level = Progression.getLevel(player)
@@ -281,6 +303,7 @@ function Run.restart()
 	kills = 0
 	killsDirty = true
 	wavesCleared = 0
+	wavesPaid = 0
 	Run.setPhase("break", 0, 0) -- Combat lance la vague 1 au premier tick
 	table.clear(runCoins)
 	RunMods.resetRun()

@@ -33,6 +33,7 @@ local Meta = require(script.Parent.Meta)
 local Events = require(script.Parent.Events)
 local Projectiles = require(script.Parent.Projectiles)
 local Hazards = require(script.Parent.Hazards)
+require(script.Parent.Merchant) -- marchand de pause : écoute Remotes.MerchantBuy
 local Trace = require(ReplicatedStorage.Shared.Trace)
 
 local enemyCfg = Config.Enemy

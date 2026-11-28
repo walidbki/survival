@@ -1,364 +1,132 @@
 {
-  "Parts": {
-    "HeadGlow": {
-      "Center": [
-        -0.0,
-        4.22,
-        -0.41
-      ],
-      "Triangles": 88
-    },
-    "Head": {
-      "Center": [
-        -0.0,
-        4.435,
-        0.0004
-      ],
-      "Triangles": 1110
-    },
-    "LeftFoot": {
-      "Center": [
-        -0.34,
-        0.1687,
-        -0.0499
-      ],
-      "Triangles": 284
-    },
-    "LeftHand": {
-      "Center": [
-        -0.95,
-        2.0625,
-        -0.02
-      ],
-      "Triangles": 240
-    },
-    "LeftLowerArm": {
-      "Center": [
-        -0.95,
-        2.6065,
-        0.0898
-      ],
-      "Triangles": 386
-    },
-    "LeftLowerLeg": {
-      "Center": [
-        -0.34,
-        0.855,
-        -0.135
-      ],
-      "Triangles": 474
-    },
-    "LeftUpperArm": {
-      "Center": [
-        -1.035,
-        3.5447,
-        0.0
-      ],
-      "Triangles": 786
-    },
-    "LeftUpperLeg": {
-      "Center": [
-        -0.34,
-        1.68,
-        -0.0261
-      ],
-      "Triangles": 284
-    },
-    "LowerTorsoGlow": {
-      "Center": [
-        -0.0,
-        2.5,
-        -0.48
-      ],
-      "Triangles": 64
-    },
-    "LowerTorso": {
-      "Center": [
-        -0.0,
-        2.03,
-        -0.0163
-      ],
-      "Triangles": 884
-    },
-    "RightFoot": {
-      "Center": [
-        0.34,
-        0.1687,
-        -0.0499
-      ],
-      "Triangles": 284
-    },
-    "RightHand": {
-      "Center": [
-        0.95,
-        2.0625,
-        -0.02
-      ],
-      "Triangles": 240
-    },
-    "RightLowerArm": {
-      "Center": [
-        0.95,
-        2.6065,
-        0.0898
-      ],
-      "Triangles": 386
-    },
-    "RightLowerLeg": {
-      "Center": [
-        0.34,
-        0.855,
-        -0.135
-      ],
-      "Triangles": 474
-    },
-    "RightUpperArm": {
-      "Center": [
-        1.035,
-        3.5447,
-        0.0
-      ],
-      "Triangles": 786
-    },
-    "RightUpperLeg": {
-      "Center": [
-        0.34,
-        1.68,
-        -0.0261
-      ],
-      "Triangles": 284
-    },
-    "Shield": {
-      "Center": [
-        -1.2944,
-        2.3864,
-        -0.109
-      ],
-      "Triangles": 1008
-    },
-    "SwordGlow": {
-      "Center": [
-        0.8821,
-        1.6495,
-        -0.3523
-      ],
-      "Triangles": 300
-    },
-    "Sword": {
-      "Center": [
-        0.8816,
-        1.3818,
-        -0.5377
-      ],
-      "Triangles": 1514
-    },
-    "UpperTorsoGlow": {
-      "Center": [
-        -0.0,
-        3.68,
-        -0.11
-      ],
-      "Triangles": 72
-    },
-    "UpperTorso": {
-      "Center": [
-        -0.0,
-        2.4934,
-        0.2881
-      ],
-      "Triangles": 1300
-    }
-  },
-  "Glow": {
-    "HeadGlow": "Head",
-    "LowerTorsoGlow": "LowerTorso",
-    "SwordGlow": "Sword",
-    "UpperTorsoGlow": "UpperTorso"
-  },
-  "Root": {
-    "Center": [
-      0,
-      2.3,
-      0
-    ],
-    "Size": [
-      2,
-      2,
-      1
-    ]
-  },
-  "HipHeight": 1.3,
-  "Joints": [
-    {
-      "Name": "Root",
-      "Part0": "HumanoidRootPart",
-      "Part1": "LowerTorso",
-      "Pos": [
-        0,
-        2.3,
-        0
-      ]
-    },
-    {
-      "Name": "Waist",
-      "Part0": "LowerTorso",
-      "Part1": "UpperTorso",
-      "Pos": [
-        0,
-        2.6,
-        0
-      ]
-    },
-    {
-      "Name": "Neck",
-      "Part0": "UpperTorso",
-      "Part1": "Head",
-      "Pos": [
-        0,
-        3.8,
-        0
-      ]
-    },
-    {
-      "Name": "RightShoulder",
-      "Part0": "UpperTorso",
-      "Part1": "RightUpperArm",
-      "Pos": [
-        0.95,
-        3.5,
-        0
-      ]
-    },
-    {
-      "Name": "RightElbow",
-      "Part0": "RightUpperArm",
-      "Part1": "RightLowerArm",
-      "Pos": [
-        0.95,
-        2.86,
-        0
-      ]
-    },
-    {
-      "Name": "RightWrist",
-      "Part0": "RightLowerArm",
-      "Part1": "RightHand",
-      "Pos": [
-        0.95,
-        2.2,
-        0
-      ]
-    },
-    {
-      "Name": "LeftShoulder",
-      "Part0": "UpperTorso",
-      "Part1": "LeftUpperArm",
-      "Pos": [
-        -0.95,
-        3.5,
-        0
-      ]
-    },
-    {
-      "Name": "LeftElbow",
-      "Part0": "LeftUpperArm",
-      "Part1": "LeftLowerArm",
-      "Pos": [
-        -0.95,
-        2.86,
-        0
-      ]
-    },
-    {
-      "Name": "LeftWrist",
-      "Part0": "LeftLowerArm",
-      "Part1": "LeftHand",
-      "Pos": [
-        -0.95,
-        2.2,
-        0
-      ]
-    },
-    {
-      "Name": "RightHip",
-      "Part0": "LowerTorso",
-      "Part1": "RightUpperLeg",
-      "Pos": [
-        0.34,
-        2.1,
-        0
-      ]
-    },
-    {
-      "Name": "RightKnee",
-      "Part0": "RightUpperLeg",
-      "Part1": "RightLowerLeg",
-      "Pos": [
-        0.34,
-        1.22,
-        0
-      ]
-    },
-    {
-      "Name": "RightAnkle",
-      "Part0": "RightLowerLeg",
-      "Part1": "RightFoot",
-      "Pos": [
-        0.34,
-        0.32,
-        0
-      ]
-    },
-    {
-      "Name": "LeftHip",
-      "Part0": "LowerTorso",
-      "Part1": "LeftUpperLeg",
-      "Pos": [
-        -0.34,
-        2.1,
-        0
-      ]
-    },
-    {
-      "Name": "LeftKnee",
-      "Part0": "LeftUpperLeg",
-      "Part1": "LeftLowerLeg",
-      "Pos": [
-        -0.34,
-        1.22,
-        0
-      ]
-    },
-    {
-      "Name": "LeftAnkle",
-      "Part0": "LeftLowerLeg",
-      "Part1": "LeftFoot",
-      "Pos": [
-        -0.34,
-        0.32,
-        0
-      ]
-    },
-    {
-      "Name": "SwordGrip",
-      "Part0": "RightHand",
-      "Part1": "Sword",
-      "Pos": [
-        0.95,
-        2.06,
-        -0.06
-      ]
-    },
-    {
-      "Name": "ShieldGrip",
-      "Part0": "LeftLowerArm",
-      "Part1": "Shield",
-      "Pos": [
-        -0.95,
-        2.5,
-        0
-      ]
-    }
+ "Root": {
+  "Center": [
+   -0.0,
+   2.3,
+   0.0
   ],
-  "Height": 5.13
+  "Size": [
+   2,
+   2,
+   1
+  ]
+ },
+ "HipHeight": 1.3,
+ "JointBone": {
+  "Root": "LowerTorso",
+  "Waist": "UpperTorso",
+  "Neck": "Head",
+  "RightShoulder": "RightUpperArm",
+  "RightElbow": "RightLowerArm",
+  "RightWrist": "RightHand",
+  "LeftShoulder": "LeftUpperArm",
+  "LeftElbow": "LeftLowerArm",
+  "LeftWrist": "LeftHand",
+  "RightHip": "RightUpperLeg",
+  "RightKnee": "RightLowerLeg",
+  "RightAnkle": "RightFoot",
+  "LeftHip": "LeftUpperLeg",
+  "LeftKnee": "LeftLowerLeg",
+  "LeftAnkle": "LeftFoot",
+  "SwordGrip": "SwordGrip",
+  "ShieldGrip": "ShieldGrip"
+ },
+ "Bones": {
+  "HumanoidRootPart": [
+   -0.0,
+   2.1,
+   0.0
+  ],
+  "LowerTorso": [
+   -0.0,
+   2.25,
+   -0.1
+  ],
+  "UpperTorso": [
+   -0.0,
+   2.65,
+   -0.1
+  ],
+  "Head": [
+   -0.0,
+   3.85,
+   -0.1
+  ],
+  "RightUpperArm": [
+   1.225,
+   3.275,
+   -0.2
+  ],
+  "RightLowerArm": [
+   1.3254,
+   2.9659,
+   -0.35
+  ],
+  "RightHand": [
+   1.4092,
+   2.5463,
+   -0.5
+  ],
+  "SwordGrip": [
+   1.4377,
+   2.2859,
+   -0.6001
+  ],
+  "LeftUpperArm": [
+   -1.225,
+   3.275,
+   -0.2
+  ],
+  "LeftLowerArm": [
+   -1.3254,
+   2.9659,
+   -0.35
+  ],
+  "LeftHand": [
+   -1.4092,
+   2.5463,
+   -0.5
+  ],
+  "ShieldGrip": [
+   -1.3835,
+   2.772,
+   -0.4352
+  ],
+  "RightUpperLeg": [
+   0.55,
+   2.25,
+   -0.15
+  ],
+  "RightLowerLeg": [
+   0.65,
+   1.25,
+   -0.3
+  ],
+  "RightFoot": [
+   0.65,
+   0.35,
+   -0.2
+  ],
+  "LeftUpperLeg": [
+   -0.55,
+   2.25,
+   -0.15
+  ],
+  "LeftLowerLeg": [
+   -0.65,
+   1.25,
+   -0.3
+  ],
+  "LeftFoot": [
+   -0.65,
+   0.35,
+   -0.2
+  ]
+ },
+ "Height": 5.0,
+ "Triangles": {
+  "Body": 7181,
+  "Sword": 920,
+  "Shield": 950
+ }
 }

@@ -60,6 +60,9 @@
         "WaveReady": {
           "$className": "RemoteEvent"
         },
+        "MerchantBuy": {
+          "$className": "RemoteEvent"
+        },
         "ProjectileEvents": {
           "$className": "RemoteEvent"
         },

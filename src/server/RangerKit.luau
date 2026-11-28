@@ -419,6 +419,7 @@ function Ranger.cast(player: Player, spell: string, vector: Vector3?): boolean
 		return false -- rien à marquer : la recharge n'est pas consommée
 	end
 	player:SetAttribute("MarkReadyAt", serverNow + stats.MarkCooldown)
+	ctx.fx("markCast", player.UserId) -- animation "Mark" du Rôdeur (CharacterAnimator)
 	markEnemy(player, target, stats.MarkDuration, markMultFor(stats))
 	return true
 end

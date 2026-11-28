@@ -529,6 +529,18 @@ function Progression.heal(player: Player, amount: number)
 	publishHealth(player, state)
 end
 
+-- Bonus donné hors cartes (marchand de pause) : même format qu'un bonus de Config.Upgrades
+-- (Id, Stat, Add / Mult, Effects). Renvoie false si le joueur ne peut pas le recevoir.
+function Progression.applyBonus(player: Player, bonus): boolean
+	local state = states[player]
+	if not state or state.dead then
+		return false
+	end
+	applyUpgrade(state, bonus)
+	publish(player, state)
+	return true
+end
+
 -- Nombre de bonus d'un genre pris pendant la partie ("evolution", "curse")
 function Progression.countTaken(player: Player, kind: string): number
 	local state = states[player]
